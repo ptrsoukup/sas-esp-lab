@@ -1,0 +1,22 @@
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.jwt
+*.pem
+*.key
+*.p12
+*.pfx
+*.kubeconfig
+kubeconfig
+
+# Generated data
+logs/
+*.log
+
+# SAS order archives may bundle license JWTs and certificates
+docs/*_multipleAssets_*.zip
+docs/*_certs.zip
+
+# Local state
+.DS_Store

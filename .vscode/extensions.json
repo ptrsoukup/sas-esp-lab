@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "openai.chatgpt",
+    "ms-vscode-remote.remote-wsl",
+    "ms-kubernetes-tools.vscode-kubernetes-tools",
+    "redhat.vscode-yaml",
+    "ms-azuretools.vscode-docker",
+    "timonwong.shellcheck"
+  ]
+}
