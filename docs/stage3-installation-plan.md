@@ -1,10 +1,10 @@
 # Stage 3 — installation plan: host and cluster baseline
 
-Updated: 2026-12-07. This document contains the Stage 3 installation plan and an execution record. User-approved host preparation sets A and B have been applied. K3s, Contour, NFS, Windows hosts, WSL global configuration, SAS images, and ESI deployment have not been changed or run.
+Updated: 2026-12-07. This document contains the Stage 3 installation plan and execution record. User-approved host preparation sets A and B have been applied. K3s was installed separately; Contour, NFS, Windows hosts, WSL global configuration, SAS images, and ESI deployment have not been changed or run. See [`docs/k3s-installation.md`](k3s-installation.md).
 
 ## Decisions recorded
 
-- **K3s release:** use `v1.34.6+k3s1` as the requested March 2026 test pin (Kubernetes `v1.34.6`, released 2026-03-28). It is within the SAS LTS 2026.09 Kubernetes minor range 1.34–1.36. This is an old patch by 2026-12-07: K3s lists `v1.34.13+k3s1` (2026-11-03) as a later patch. Recheck SAS support, release notes, and security advisories immediately before installation; upgrading to a later 1.34 patch should be preferred if the historical pin has a relevant fix or falls outside SAS support. No claim is made that SAS certifies this exact K3s build. [K3s v1.34 release notes](https://docs.k3s.io/release-notes/v1.34.X), [SAS LTS 2026.09 platform notes](https://documentation.sas.com/api/collections/itopscdc/v_047/docsets/itopswn/content/itopswn.pdf?locale=en)
+- **K3s release:** the initially proposed `v1.34.6+k3s1` (March 2026) was superseded before installation after verifying Kubernetes 1.34 is EOL. Installed release is `v1.36.7+k3s1`, within the general SAS LTS 2026.09 range of Kubernetes 1.34–1.36. The ESI-specific guide v_076 does not state a Kubernetes range. [K3s v1.36 release notes](https://docs.k3s.io/release-notes/v1.36.X), [Kubernetes 1.36 status](https://kubernetes.io/releases/1.36/)
 - **Node name:** `espone`.
 - **ESI hostname:** ESI v_076 asks for an FQDN. Proposed local test name is `espone.test`; it is a proposal, not a confirmed DNS name. The TLS certificate must include this exact name in its SAN. A Windows hosts mapping is not created by this project and should only be considered after the WSL ingress endpoint is validated. WSL NAT addresses can change.
 - **Ingress:** Contour. Candidate release `1.33.7` is listed as tested with Kubernetes 1.34. Recheck the Contour compatibility matrix and SAS minimum immediately before installation. Disable K3s Traefik and retain K3s ServiceLB for the Envoy LoadBalancer service. [Contour compatibility matrix](https://projectcontour.io/resources/compatibility-matrix/), [K3s packaged components](https://docs.k3s.io/installation/packaged-components), [K3s networking](https://docs.k3s.io/networking/networking-services)
@@ -53,7 +53,7 @@ Purpose: satisfy the Docker Engine dependency documented by ESI v_076. Expected 
 
 ### Deferred until the relevant stage
 
-- K3s installation is not included in this approval set. It requires its own approval, pinned artifact verification, and exact install command. Planned arguments: server mode, node name `espone`, disable bundled Traefik, retain ServiceLB and local-path, use K3s-bundled containerd.
+- K3s was installed under separate user approval. The exact command, SELinux warning handling and validation are recorded in `docs/k3s-installation.md`.
 - Contour and NFS CSI deployment, NFS exports/service enablement, PVC creation, and Windows hosts mapping each require their own stage review and approval.
 - Do not disable swap unless the actual K3s kubelet configuration/logs show that it is required. If it is required, submit a separate reversible plan after checking how WSL provisions the swap file.
 - Do not install `yq` until its upstream source, pinned version and checksum are recorded. Obtain SAS Mirror Manager using SAS's matching instructions.
@@ -80,7 +80,7 @@ The user confirmed passwordless sudo and asked to retry A and B. `sudo -n id -u`
 - **B:** Docker CE was installed from Docker's Oracle Linux repository and `docker.service` is enabled and active. Installed versions: Docker Engine/CLI `29.10.1`, Docker Compose plugin `5.8.1`, Buildx `0.39.1`, Docker `containerd.io` `2.4.2`, and runc `1.5.3`. Dependencies included `container-selinux`, `nftables`, and `jansson`; the preexisting `dnf-plugins-core` and related packages were upgraded. The repository GPG key fingerprint matched the fingerprint published in Docker's Oracle Linux installation instructions.
 - `sudo docker version` successfully queried both client and server. Plain `docker version` as `alexbashiot` cannot access `/var/run/docker.sock`; the account is not in the `docker` group. The user accepts using sudo for operations that need root and does not require Docker group membership.
 - Docker startup logs reported attempts to delete nonexistent `docker-bridges` nftables tables, then completed initialization and began listening on `/run/docker.sock`; the service is active. Validate Docker/K3s networking after K3s installation.
-- No K3s, Contour, NFS, SAS image, or ESI workflow was installed or run.
+- At the end of the A/B execution, no K3s, Contour, NFS, SAS image, or ESI workflow had been installed or run. K3s was installed later under separate approval; see [`docs/k3s-installation.md`](k3s-installation.md).
 
 ### Commands executed
 

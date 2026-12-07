@@ -90,4 +90,8 @@ The user approved IPv4 forwarding configuration and Docker Engine installation. 
 | Docker socket | Unprivileged `docker version` was denied; access is through sudo. The user accepts root-mediated Docker operations; no Docker group membership was added. | Confirmed; expected privilege boundary |
 | Other package changes | `dnf-plugins-core`, `python3-dnf-plugins-core`, and `yum-utils` were upgraded; Docker dependencies installed `container-selinux`, `nftables`, and `jansson`. Docker CE repository was added. | Confirmed from DNF transaction |
 
-No K3s, Contour, NFS server, storage provisioner, SAS images, or ESI workflow was installed or run. Pod routing and Docker/K3s networking remain unverified until the cluster stage.
+At the end of the Stage 3 host-preparation snapshot, K3s, Contour, NFS server, storage provisioner, SAS images, and ESI workflow had not been installed or run. Pod routing and Docker/K3s networking remained unverified until the cluster stage.
+
+## State after K3s installation (2026-12-07)
+
+K3s `v1.36.7+k3s1` is installed and the node `espone` is `Ready`. Docker and IPv4 forwarding remain as recorded above. The system pods CoreDNS, local-path-provisioner, and metrics-server are `Running`; the default `local-path` StorageClass is present. Traefik is disabled. See [`docs/k3s-installation.md`](k3s-installation.md) for exact commands, SELinux warning handling, and validation details. CNI/application networking, Contour ingress, NFS server behavior, and RWX PVCs remain unverified.

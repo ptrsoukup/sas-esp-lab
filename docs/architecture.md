@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: accepted lab direction; Stage 3 installation plan prepared. Target ESP release is LTS 2026.09. No services or cluster components have been installed.
+Status: K3s installed; Contour, storage and SAS deployment remain pending. Target ESP release is LTS 2026.09.
 
 ## Recommendation
 
@@ -14,8 +14,8 @@ The user has directed that OL 9.5 WSL2 is treated as the supported target for th
 Windows 11 host
 └── WSL2: dedicated Oracle Linux 9.5 distro (accepted project target)
     ├── systemd (confirmed running)
-    ├── Docker Engine / CLI (standalone host dependency required by ESI v_076)
-    └── K3s single node (`espone`, proposed release `v1.34.6+k3s1`)
+    ├── Docker Engine / CLI (installed; use through sudo)
+    └── K3s single node (`espone`, `v1.36.7+k3s1`)
         ├── containerd (Kubernetes runtime)
         ├── CNI / service networking (iptables-nft works; IPv4 forwarding is enabled)
         ├── K3s local-path StorageClass → RWO candidate
@@ -35,7 +35,7 @@ Windows hosts mapping for the chosen ESP FQDN (planned; requires WSL endpoint va
 - **RWX:** ESI v_076 explicitly requires an existing RWX StorageClass for ESP project storage, but the own-cluster procedure does not state its PVC capacity. A plain directory/hostPath does not provide Kubernetes RWX; Kubernetes documents hostPath PVs as RWO only. User selected an NFS server in this WSL distribution, backed by a dedicated Linux directory, with the NFS CSI driver creating per-claim subdirectories. NFS server capability exists in kernel/module metadata and nfs-utils is installed, but the server is inactive and functionality is untested. The NFS CSI driver requires an already configured NFSv3/v4 server. [Kubernetes hostPath/access modes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/), [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs). See [order-data review](order-data-review.md).
 - **Ingress:** the user selected Contour. General SAS LTS 2026.09 platform requirements specify Kubernetes 1.34–1.36 and Contour 1.33.0 or later; the ESI v_076 workflow requires the user to deploy Contour in an own cluster and configure a user-provided TLS secret. The ESI guide itself does not give a Kubernetes version range, so confirm this general platform range applies to the ESP ESI standalone topology before pinning versions. Disable K3s Traefik and retain K3s ServiceLB for Envoy's LoadBalancer service; validate WSL/Windows reachability. [SAS LTS 2026.09 requirements](https://documentation.sas.com/api/collections/itopscdc/v_047/docsets/itopswn/content/itopswn.pdf?locale=en), [K3s networking](https://docs.k3s.io/networking/networking-services).
 - **Names:** the user selected `espone` as the K3s node name. ESI v_076 requires an FQDN; proposed lab name is `espone.test` with a matching TLS certificate SAN. A Windows hosts mapping is a later user action only after the WSL ingress endpoint is validated. No hosts file or DNS entry has been changed.
-- **K3s pin:** proposed `v1.34.6+k3s1` (March 28, 2026). It fits the Kubernetes 1.34–1.36 version range found in SAS LTS 2026.09 platform notes, but is older than `v1.34.13+k3s1` listed November 3, 2026. Recheck release advisories and SAS support immediately before install. [K3s v1.34 release notes](https://docs.k3s.io/release-notes/v1.34.X)
+- **K3s:** installed `v1.36.7+k3s1`; node `espone` is Ready. The initially considered `v1.34.6+k3s1` was not installed because Kubernetes 1.34 reached end of life. The installed v1.36 release is within the general SAS 2026.09 Kubernetes range, while v_076 does not specify ESI-specific Kubernetes versions. [K3s v1.36 release notes](https://docs.k3s.io/release-notes/v1.36.X), [Kubernetes 1.36 release status](https://kubernetes.io/releases/1.36/)
 - **Networking:** target output shows WSL virtual interface `172.18.202.179/20`; exact WSL network mode is unconfirmed. IPv4 forwarding is now enabled persistently for the planned pod routing; validate actual CNI traffic after K3s installation.
 - **Resources:** latest preflight snapshot is 8 vCPU, 7.7 GiB RAM and 62 GiB free on the Windows C: mount. Compare with actual order image size and VHD/host caps before mirroring.
 - **Release gate:** use the exact ESI image/build and its guide for ESP LTS 2026.09; no support confirmation blocks the user's accepted OL 9.5 project target.
@@ -49,7 +49,7 @@ Windows hosts mapping for the chosen ESP FQDN (planned; requires WSL endpoint va
 | ESI-required project RWX storage has no validated backend | High | In-distro NFS is selected; validate the server, export, CSI provisioner and multi-pod RWX behavior before deploying SAS |
 | 62 GiB free on Windows C: may be tight for image mirroring | High | Confirm image order size and Windows/VHD capacity before downloading images |
 | Target tool inventory is incomplete (`yq`, `kubectl`, `mirrormgr` missing) | Medium-high | Docker Engine is installed and active; source/version for remaining tools still needs confirmation |
-| Contour ingress and external access are not deployed/validated | High | Disable K3s Traefik, deploy Contour/Envoy and validate WSL-to-Envoy access before ESI |
+| Contour ingress and external access are not deployed/validated | High | K3s Traefik is disabled; deploy a Contour version compatible with Kubernetes 1.36 and validate WSL-to-Envoy access before ESI |
 | WSL network mode/firewall affects ingress or external storage | Medium-high | Verify reachability before any network changes |
 | Local-path data is tied to one WSL node/VHD | Medium | Define backup/recovery for lab data and avoid treating local-path as shared storage |
 
