@@ -17,9 +17,18 @@ Updated: 2026-12-06 after reviewing the supplied SAS ESP documentation PDF `docs
 - ESI is run as a Docker-managed container. Docker is therefore a required host-side tool for the documented procedure; K3s can continue to use its bundled containerd for Kubernetes workloads. Mirror Manager is used separately to identify the ESI image and registry credentials. This does not authorize pulling images or running ESI.
 - The user-installed `poppler-utils` enabled local extraction without requesting a PDF password.
 
-## Read-only target evidence
+## Direct target verification (2026-12-06)
 
-From the user-provided `scripts/stage2-preflight.txt`:
+I ran `./scripts/stage2-preflight.sh` directly in the running `OracleLinux_9_5` WSL distribution as UID 1000 (`alexbashiot`). The command was read-only, used no sudo, and did not save output. This run returned a real systemd PID 1 and a reachable systemd bus, unlike the restricted inspection sandbox.
+
+- Confirmed: Oracle Linux Server 9.5, WSL2 kernel `6.18.58.1-microsoft-standard-WSL2`, x86_64; systemd 252 is PID 1 and `systemctl is-system-running` reports `running`.
+- Confirmed: cgroup v2 is mounted read-write. Kernel root controllers include `cpu`, while `/non-systemd`, `system.slice`, and `user.slice` expose only `memory pids`. The user accepts this as non-blocking for K3s startup; pod CPU enforcement remains a later validation.
+- Confirmed: `net.ipv4.ip_forward=0`; bridge netfilter IPv4/IPv6 values are `1`. Swap is 2 GiB and unused at the snapshot.
+- Confirmed capacity snapshot: 7.7 GiB RAM, 8 CPUs, Linux root filesystem has 951 GiB available in the WSL view, and Windows C: mount has 62 GiB available. The WSL VHD maximum remains unverified.
+- Confirmed command availability: `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip` are present. `docker`, `kubectl`, `mirrormgr`, and `yq` are not found in PATH.
+- Not rechecked by this script: NFS module/service/export behavior, network reachability, DNS for a proposed ESP FQDN, and available ESI image size.
+
+Earlier target evidence from `scripts/stage2-preflight.txt`:
 
 - Oracle Linux Server 9.5, WSL2 kernel, x86_64; PID 1 is systemd and `systemctl is-system-running` reports `running`.
 - cgroup v2 is mounted read-write. The normal user process is in `/non-systemd`; that cgroup exposes only `memory pids`. Root and `system.slice` `cgroup.subtree_control` contain only `memory pids`; `system.slice/cgroup.controllers` also lists only `memory pids`. The kernel root lists `cpu` as available. This is expected when no CPU resource-control property activates it: on cgroup v2 `CPUAccounting=yes` has no effect because CPU usage accounting is always available. Thus the output does not show a systemd/WSL fault, and this finding alone does not block K3s startup. CPU resource requests/limits for pods must still be validated after enabling CPU control for the K3s unit. Docker operation remains unvalidated.
@@ -27,8 +36,8 @@ From the user-provided `scripts/stage2-preflight.txt`:
 The user accepts this cgroup finding as satisfied for proceeding with K3s installation/start. It is not approval to install K3s or change systemd settings; pod CPU resource enforcement remains to validate later.
 - `iptables` 1.8.10 uses the `nf_tables` backend; table reads succeed. `net.ipv4.ip_forward=0`.
 - `/proc/swaps` lists `/dev/sdc`, 2 GiB, with 0 used. Swap is active/configured but idle at the snapshot. Its handling must be checked against the selected K3s/Kubernetes version; do not disable it without approval.
-- The supplied preflight inventory reports `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; `yq`, `docker`, and `kubectl` are missing. The guide also requires SAS Mirror Manager (`mirrormgr`); the old inventory script did not check it. Its presence in the target distro is unverified.
-- About 7.7 GiB RAM, 8 vCPU, and 71 GiB free on the Windows C: mount. Order-specific image size and actual VHD/host free capacity are not known.
+- The earlier supplied preflight reported `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; `yq`, `docker`, and `kubectl` were missing. The direct run additionally confirms `mirrormgr` is not found.
+- The earlier supplied snapshot showed 71 GiB free on Windows C:. The direct run now shows 62 GiB. Order-specific image size and actual VHD/host free capacity are not known.
 - `nfs-utils` and the `nfs`/`nfsd` module files exist; `nfs-server.service` is inactive and no NFS mount/export test was run. RWX remains unresolved.
 
 The preflight ran as UID 1000 (`alexbashiot`), so the output reflects the intended non-root user context. Its cgroup path is `/non-systemd`, not a systemd user slice. The supplied output confirms CPU control is not enabled for the system service subtree.
@@ -47,7 +56,7 @@ This command only reads system state. It does not need `sudo`; rollback is not a
 
 ## Package and configuration decision
 
-No package-install command is proposed yet. The inventory shows `yq` missing, but the correct executable variant, version, repository/source, and 2026.09 requirement have not been verified from the matching SAS order guide. Docker and kubectl are reserved for later stages. No speculative `dnf install yq` is included.
+No package-install command is proposed yet. The v_076 guide confirms that Docker, `yq`, kubectl, and SAS Mirror Manager are required, and the direct preflight confirms they are absent. Their authoritative installation sources and versions still need to be identified before proposing package commands. No speculative package names or sources are included.
 
 No changes to `net.ipv4.ip_forward`, swap, cgroups, services, repositories, firewall, or WSL configuration are proposed now. First compare the read-only preflight with the exact selected K3s/CNI and ESI requirements. Any required mutation will be sent as a separate approval request with exact commands, expected changes, risks, and rollback.
 
@@ -55,8 +64,8 @@ No changes to `net.ipv4.ip_forward`, swap, cgroups, services, repositories, fire
 
 1. Treat the absent CPU controller as an unenabled resource-control feature, not a confirmed platform defect. After K3s exists, use a supported systemd `CPUWeight=` property for its service (verify the generated unit delegates cgroups), then check controller propagation and pod CPU limits. This OS configuration change needs separate approval. [systemd resource control](https://www.freedesktop.org/software/systemd/man/252/systemd.resource-control.html), [Oracle Linux 9 cgroup v2 guide](https://docs.oracle.com/en/operating-systems/oracle-linux/9/systemd/SystemdMngCgroupsV2.html), [K3s requirements](https://docs.k3s.io/installation/requirements)
 2. Obtain the exact ESI image/build for ESP LTS 2026.09, using SAS Mirror Manager as documented. Do not download it until separately approved.
-3. Configure the K3s plan to disable bundled Traefik, deploy Contour/Envoy, provide the TLS certificate secret, and validate access through K3s ServiceLB through WSL before ESI.
-4. Choose and technically validate an RWX backend plan before installing K3s; NFS in or outside WSL remains untested. The ESI own-cluster guide explicitly requires RWX for project storage and RWO for PostgreSQL, but gives no capacities there. A pair of bare directories is insufficient; an NFS export and provisioner are the likely RWX path. Do not install a provisioner yet.
+3. The user selected Contour and an NFS server inside Oracle Linux WSL. Prepare a K3s plan that disables Traefik, retains ServiceLB, deploys Contour/Envoy, and uses a local hosts mapping for the chosen FQDN after verifying endpoint addressing. No Windows hosts entry is authorized or created yet.
+4. Use K3s local-path for RWO and evaluate the Kubernetes SIG Storage NFS CSI driver for RWX. It needs a functioning NFSv3/v4 server before dynamic provisioning; the WSL NFS service/export/mount path remains untested. A pair of bare directories alone is insufficient.
 5. Check target availability of all listed tools, including `mirrormgr`, and identify authoritative installation sources/versions from the matching SAS and component documentation.
 6. Confirm image mirror size against Windows C: free space before any download.
 7. Submit any exact OS package or configuration commands for separate approval. Do not begin Docker, K3s, storage provisioning, SAS image download, or ESI workflows under this Stage 2 preparation approval.

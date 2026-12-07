@@ -1,0 +1,5 @@
+# Draft only. Review against the selected K3s release before installation.
+# This file is not copied to /etc/rancher/k3s/config.yaml by this repository.
+node-name: espone
+disable:
+  - traefik

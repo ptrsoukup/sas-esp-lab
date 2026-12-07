@@ -1,6 +1,6 @@
 # Installation plan
 
-Status: Stage 2 preparation only. User-approved target product: SAS Event Stream Processing LTS 2026.09. The supplied ESI guide v_076 has been reviewed from `docs/espex.pdf`. No OS changes, package installs, or service changes are approved by the Stage 2 preparation approval.
+Status: Stage 3 installation plan prepared; approved Oracle Linux preparation sets A and B have been applied. User-approved target product: SAS Event Stream Processing LTS 2026.09. The supplied ESI guide v_076 has been reviewed from `docs/espex.pdf`.
 
 ## Stage 0 — Resolve release and sizing
 
@@ -9,7 +9,8 @@ Status: Stage 2 preparation only. User-approved target product: SAS Event Stream
 3. Use a separate Docker Engine for ESI v_076; K3s keeps its bundled containerd. cri-dockerd remains an alternative only.
 4. The v_076 guide states its work-environment assumptions as RHEL 8 and lists required commands: `base64`, `curl`, `cut`, `docker`, `grep`, `jq`, `kubectl`, `sha256sum`, `unzip`, `yq`; it also requires SAS Mirror Manager. This project retains the user's OL 9.5 WSL2 premise; it is not represented as a guide-certified platform.
 5. The guide requires existing RWO storage for PostgreSQL, RWX storage for ESP project storage, and user-provisioned Contour (selected by the user) with a user-provided TLS certificate secret. It gives no PVC capacities in the own-cluster procedure. Plan to disable K3s bundled Traefik.
-6. Confirm Windows free disk and WSL VHD limits. The provided discovery output reports 71 GiB free on the Windows C: mount, which is a capacity risk for image mirroring.
+6. SAS LTS 2026.09 platform requirements specify Kubernetes 1.34.x–1.36.x and Contour 1.33.0 or later. Proposed K3s pin: `v1.34.6+k3s1`, released March 28, 2026. This is within the stated Kubernetes minor range but is an older patch; K3s lists `v1.34.13+k3s1` from November 3, 2026 as a newer patch. Recheck advisories and SAS support immediately before installation. This does not claim SAS certifies this exact K3s build. [SAS LTS 2026.09 What's New](https://documentation.sas.com/api/collections/itopscdc/v_047/docsets/itopswn/content/itopswn.pdf?locale=en), [K3s v1.34 release notes](https://docs.k3s.io/release-notes/v1.34.X)
+7. The latest target preflight reports 62 GiB free on Windows C: (earlier snapshot: 71 GiB). Confirm image sizes and WSL VHD limits before mirroring.
 
 **Gate:** do not alter the OS or install components without a separate explicit approval for exact commands.
 
@@ -24,9 +25,9 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 2 — Prepare prerequisites (preparation approved; system mutations not approved)
 
 1. `scripts/stage2-preflight.sh` is a read-only check for systemd, swap, cgroup controllers, sysctls, resources and tool availability. Run it as the configured regular user in the target distro.
-2. The user-provided inventory has `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; `yq`, Docker and kubectl are missing. SAS Mirror Manager (`mirrormgr`) was not checked. Re-run the updated inventory to check it.
-3. ESI v_076 confirms Docker, `yq`, kubectl and SAS Mirror Manager as requirements. Identify authoritative installation sources and versions before proposing package commands; do not infer package names or sources.
-4. Current output shows `net.ipv4.ip_forward=0` and 2 GiB active-but-idle swap. Decide any sysctl/swap changes only from matching K3s/runtime documentation and a separate user approval.
+2. The direct Stage 2 target run confirms `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; at that time `yq`, Docker, kubectl, and SAS Mirror Manager (`mirrormgr`) were missing. Docker was installed in Stage 3; `yq`, kubectl, and `mirrormgr` remain outstanding.
+3. ESI v_076 confirms Docker, `yq`, kubectl and SAS Mirror Manager as requirements. Docker's official OL repository and package set have been used; identify authoritative source/version information for `yq` and SAS Mirror Manager. K3s is expected to provide kubectl; validate ESI's invocation path after K3s installation.
+4. The Stage 2 snapshot showed `net.ipv4.ip_forward=0` and 2 GiB active-but-idle swap. IPv4 forwarding is now persistently enabled. Do not change swap preemptively: inspect the actual K3s-generated kubelet configuration and startup logs after installation; K3s packages its own kubelet defaults.
 5. After K3s installation, use a supported systemd CPU resource property on `k3s.service` and verify the service's delegated cgroup exposes CPU controls before validating workloads that request CPU limits.
 6. The current OS preparation approval covers repository files and read-only/dry-run work only. Package installation or system configuration requires a fresh approval with exact commands, effects, risks and rollback.
 
@@ -34,16 +35,16 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 
 ## Stage 3 — Docker host tool (required by ESI v_076)
 
-1. Install Docker Engine for running the ESI container, as required by the supplied v_076 work-environment section.
+1. **Complete:** Docker CE 29.10.1, CLI, Compose 5.8.1 and Buildx 0.39.1 are installed from Docker's Oracle Linux repository; `docker.service` is enabled and active. `sudo docker version` verified the daemon.
 2. Validate daemon startup, image command behavior, cgroup/runtime interaction with K3s, and service persistence. Do not restart WSL without separate approval.
-3. Keep K3s Kubernetes workloads on K3s containerd unless the official guide directs otherwise.
+3. Keep K3s Kubernetes workloads on K3s containerd unless the official guide directs otherwise. The Docker daemon socket currently requires `sudo`; the user accepts privileged administration and does not request Docker group membership.
 
 **Gate:** no SAS images and no ESI workflows at this stage.
 
 ## Stage 4 — K3s cluster and ingress planning
 
-1. Install a release-compatible K3s version with containerd, using official K3s documentation and version constraints from SAS.
-2. The user selected Contour. Disable K3s's bundled Traefik at cluster installation, then deploy Contour/Envoy and provide its TLS certificate secret before ESI. K3s ServiceLB can serve Envoy's LoadBalancer service using host ports; verify WSL/Windows reachability. NodePort is a fallback if ServiceLB does not fit the tested network path.
+1. Proposed K3s pin: `v1.34.6+k3s1`, node name `espone`, with bundled containerd; reconfirm support/security advisories before install. This is the user's requested March 2026 pin and is not the latest v1.34 patch.
+2. The user selected Contour. `1.33.7` is a candidate listed as tested with Kubernetes 1.34. Confirm this and the SAS 1.33.0 minimum immediately before installation. Disable K3s's bundled Traefik, retain ServiceLB, deploy Contour/Envoy and prepare the ESI TLS secret. K3s ServiceLB can serve Envoy's LoadBalancer service using host ports; verify WSL/Windows reachability. [Contour compatibility matrix](https://projectcontour.io/resources/compatibility-matrix/), [K3s networking](https://docs.k3s.io/networking/networking-services)
 3. Validate node readiness, DNS, CNI, service routing, pod scheduling and access from the intended client.
 4. Keep a backup of generated configuration and document recovery.
 
@@ -53,8 +54,9 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 
 1. ESI v_076 requires an existing RWO StorageClass for PostgreSQL and an RWX StorageClass for ESP project storage. The own-cluster guide does not state PVC capacities.
 2. Configure/test RWO storage, using K3s local-path if compatible with the generated ESI claim.
-3. Do not use two bare directories as RWO/RWX StorageClasses. Use a directory-backed RWO local-path volume for PostgreSQL and an NFS-exported directory plus a compatible dynamic provisioner/StorageClass for RWX project storage. Validate the NFS server in WSL or choose an external server after approval. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
-4. Verify read/write from separate pods, ownership, permissions, reclaim behavior and persistence across pod restart. Avoid deleting PVCs during validation.
+3. Do not use two bare directories as RWO/RWX StorageClasses. Use K3s local-path for RWO and an NFS server in Oracle Linux WSL backed by a dedicated directory, plus NFS CSI dynamic provisioning for RWX. The NFS CSI driver requires an existing NFSv3/v4 server and dynamically creates claim subdirectories. Validate export, permissions, server/client mounts and multiple-pod RWX behavior. [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs)
+4. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
+5. Verify read/write from separate pods, ownership, permissions, reclaim behavior and persistence across pod restart. Avoid deleting PVCs during validation.
 
 **Gate:** all required access modes and permission semantics must pass before ESI.
 
@@ -79,5 +81,5 @@ Validate the operator, ESP services, companion applications, PVC binding/mountin
 
 ## Approval checkpoints
 
-- **Now:** Stage 2 preparation is approved. Before OS mutations, review a concrete command list and rollback plan; that approval has not been granted.
+- **Now:** Stage 3 plan and execution record are in `docs/stage3-installation-plan.md`, with a K3s config draft at `config/k3s/config.yaml.example`. A and B are complete. K3s, NFS, Windows hosts changes, image downloads, and ESI execution remain unapproved.
 - Later stages require separate approvals for OS/package/service changes, Docker, K3s, storage provisioners, SAS image downloads/imports and ESI deployment, in accordance with `AGENTS.md`.

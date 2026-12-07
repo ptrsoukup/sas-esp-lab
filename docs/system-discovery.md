@@ -1,6 +1,6 @@
 # System discovery — target-context results
 
-Updated: 2026-12-05 from the user-provided output in [`scripts/stage1-final-check.txt`](../scripts/stage1-final-check.txt). The target product release is SAS ESP LTS 2026.09. No packages, services, OS configuration, Kubernetes resources, SAS images, or ESI workflows were changed or started during this discovery.
+Updated: 2026-12-06 from user-provided Stage 1 output and a direct read-only run of [`scripts/stage2-preflight.sh`](../scripts/stage2-preflight.sh) in the running target distro. The target product release is SAS ESP LTS 2026.09. No packages, services, OS configuration, Kubernetes resources, SAS images, or ESI workflows were changed or started during this discovery.
 
 ## Evidence labels
 
@@ -36,7 +36,7 @@ Updated: 2026-12-05 from the user-provided output in [`scripts/stage1-final-chec
 | RAM / CPU | 7.7 GiB RAM (6.4 GiB available at sample), 8 CPUs. | Confirmed snapshot; actual host and WSL VM configuration limits not established |
 | Swap | `/proc/swaps` lists `/dev/sdc`, 2 GiB, with 0 used. | Confirmed active/configured but idle in this snapshot; check selected Kubernetes version's swap behavior |
 | Linux root disk | ext4, 1007 GiB total, 950 GiB available; `/dev/sdd` 1 TiB. | Confirmed filesystem view; WSL VHD maximum/dynamic allocation unknown |
-| Windows C: mount | 9p, 476 GiB total, 71 GiB available. | Confirmed snapshot; **risk** for image mirror and Docker data; order-specific image size unknown |
+| Windows C: mount | Earlier Stage 1 snapshot: 71 GiB available; direct Stage 2 snapshot (2026-12-06): 62 GiB available. | Confirmed snapshots; **risk** for image mirror and Docker data; order-specific image size unknown |
 
 ## Kernel, firewall, and networking
 
@@ -55,9 +55,9 @@ Updated: 2026-12-05 from the user-provided output in [`scripts/stage1-final-chec
 | Check | Result | Classification |
 |---|---|---|
 | Docker/container runtime/Kubernetes tools | `docker`, `dockerd`, `containerd`, `ctr`, `runc`, `kubectl`, `helm`, and `k3s` not found in PATH. | Confirmed in target output; not installed |
-| ESI-listed command inventory | Present: `curl`, `jq`, `unzip`, `tar`, `sha256sum`, `base64`, `grep`, `cut`; `yq` absent. | Confirmed target output; exact 2026.09 guide must confirm authoritative requirements/source |
+| ESI-listed command inventory | Present: `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, `unzip`; `docker`, `kubectl`, `yq`, and `mirrormgr` absent in the direct 2026-12-06 run. | Target state confirmed; exact requirements from v_076 confirmed; install sources/versions remain to determine |
 | SELinux | `getenforce` reports `Disabled`. | Confirmed fact |
-| ESI / Docker package list | SAS LTS 2026.09 release note was found, but the exact matching host prerequisite checklist/order guide was not retrieved in this pass. | Unverified; do not infer package names or sources |
+| ESI / Docker package sources | The user-supplied v_076 guide confirms the host command list and says Docker manages containers. It does not specify OL 9.5 package names/sources or Docker installation procedure. | Tool requirements confirmed; install sources/versions unverified |
 
 ## NFS and RWX
 
@@ -68,12 +68,26 @@ Updated: 2026-12-05 from the user-provided output in [`scripts/stage1-final-chec
 | NFS services | `nfs-server.service` inactive; `rpcbind.service` active. | Confirmed fact; no service was started by the validation |
 | RWX server function | No export, mount, RPC, or Kubernetes provisioner test was run. | Unverified; RWX remains open |
 
-## ESI release note
+## ESI and cluster release requirements
 
-SAS's LTS 2026.09 release notes state that ESI can deploy all supported ESP releases and specify using the latest ESI container image for updates. They also announce changes to Orders API authentication and encryption for sensitive ESI configuration values; these must be handled using the matching 2026.09 ESI instructions at the later configuration stage. [SAS ESP What's New — LTS 2026.09](https://documentation.sas.com/api/collections/espcdc/v_016/docsets/espwn/content/espwn.pdf?locale=en)
+The user supplied the matching ESI guide v_076 as [`docs/espex.pdf`](espex.pdf). It states its work-environment assumptions as RHEL 8 and lists Docker, kubectl, yq and SAS Mirror Manager among the required tools. The own-cluster procedure does not state a Kubernetes version range. General SAS Viya LTS 2026.09 platform notes specify Kubernetes 1.34.x–1.36.x and Contour 1.33.0 or later. Use these as candidate version constraints, but verify their applicability to this ESP ESI standalone topology before pinning/installing. [SAS LTS 2026.09 platform notes](https://documentation.sas.com/api/collections/itopscdc/v_047/docsets/itopswn/content/itopswn.pdf?locale=en)
 
-The ESI host checklist from the older public v_058 guide is not treated as authoritative for package installation for the 2026.09 target. No OS packages are proposed until the matching guide/order materials are available.
+The ESI guide also confirms changes to Orders API authentication and encryption for sensitive ESI configuration values; follow the matching 2026.09 ESI instructions at the later configuration stage. [SAS ESP What's New — LTS 2026.09](https://documentation.sas.com/api/collections/espcdc/v_016/docsets/espwn/content/espwn.pdf?locale=en)
 
-## Next read-only checks
+## Latest target snapshot
 
-Run [`scripts/stage2-preflight.sh`](../scripts/stage2-preflight.sh) from the configured non-root shell in the target distro. It reports cgroup controllers at the current process and its ancestors, `/proc/swaps`, and tool inventory without making changes or contacting external hosts.
+The direct 2026-12-06 run of [`scripts/stage2-preflight.sh`](../scripts/stage2-preflight.sh) confirms systemd running, cgroup v2 read-write, 2 GiB idle swap, `net.ipv4.ip_forward=0`, 7.7 GiB RAM, 8 CPUs, 62 GiB Windows C: free, and `mirrormgr`, Docker, kubectl, yq absent. It made no changes or external requests. The existing text file remains the earlier user-saved output; the fresh run was not saved over it.
+
+## State after approved Stage 3 preparation (2026-12-07)
+
+The user approved IPv4 forwarding configuration and Docker Engine installation. Exact command lines and the initial sysctl path issue are recorded in [`docs/stage3-installation-plan.md`](stage3-installation-plan.md).
+
+| Check | Current result | Classification |
+|---|---|---|
+| IPv4 forwarding | `net.ipv4.ip_forward=1`, persisted in `/etc/sysctl.d/90-k3s.conf`. The directory had to be created because it was absent. | Confirmed applied and verified |
+| Docker packages | Docker CE/CLI 29.10.1; Compose 5.8.1; Buildx 0.39.1; Docker `containerd.io` 2.4.2; runc 1.5.3. | Confirmed installed |
+| Docker daemon | `docker.service` is enabled and active. `sudo docker version` reached the daemon. | Confirmed |
+| Docker socket | Unprivileged `docker version` was denied; access is through sudo. The user accepts root-mediated Docker operations; no Docker group membership was added. | Confirmed; expected privilege boundary |
+| Other package changes | `dnf-plugins-core`, `python3-dnf-plugins-core`, and `yum-utils` were upgraded; Docker dependencies installed `container-selinux`, `nftables`, and `jansson`. Docker CE repository was added. | Confirmed from DNF transaction |
+
+No K3s, Contour, NFS server, storage provisioner, SAS images, or ESI workflow was installed or run. Pod routing and Docker/K3s networking remain unverified until the cluster stage.

@@ -1,10 +1,10 @@
 # Proposed architecture
 
-Status: accepted lab direction; Stage 2 preparation only. Target ESP release is LTS 2026.09. No services or cluster components have been installed.
+Status: accepted lab direction; Stage 3 installation plan prepared. Target ESP release is LTS 2026.09. No services or cluster components have been installed.
 
 ## Recommendation
 
-For a lab that remains inside the requested Oracle Linux 9.5 WSL2 distribution, use a single-node K3s cluster with K3s-managed containerd for Kubernetes workloads. Keep Docker Engine as a separately managed host-side dependency for the ESI v_076 workflow. Use local-path storage for RWO claims only when the exact ESP ESI manifests allow it. Provide RWX via a separate, reachable NFS server and an appropriate Kubernetes provisioner after confirming actual ESI PVC details.
+For this single-node lab, use K3s with its bundled containerd for Kubernetes workloads and a separate Docker Engine for ESI v_076. Use K3s `local-path` for RWO PostgreSQL storage, subject to the actual generated claim. Host the RWX NFS server inside the Oracle Linux WSL distribution, backed by a dedicated Linux directory, and use the Kubernetes SIG Storage NFS CSI driver to provision subdirectories for ESP project claims. The server and provisioner remain uninstalled and must pass validation before ESI.
 
 The user has directed that OL 9.5 WSL2 is treated as the supported target for this project. The supplied target output confirms systemd and core kernel/runtime prerequisites; remaining cgroup, swap, forwarding, storage and resource sizing gates are tracked below.
 
@@ -15,15 +15,16 @@ Windows 11 host
 └── WSL2: dedicated Oracle Linux 9.5 distro (accepted project target)
     ├── systemd (confirmed running)
     ├── Docker Engine / CLI (standalone host dependency required by ESI v_076)
-    └── K3s single node
+    └── K3s single node (`espone`, proposed release `v1.34.6+k3s1`)
         ├── containerd (Kubernetes runtime)
-        ├── CNI / service networking (iptables-nft works; IPv4 forwarding currently 0)
+        ├── CNI / service networking (iptables-nft works; IPv4 forwarding is enabled)
         ├── K3s local-path StorageClass → RWO candidate
-        ├── NFS export backed by a Linux directory + NFS provisioner → RWX candidate
+        ├── local NFS server exporting a dedicated Linux directory
+        │   └── NFS CSI StorageClass → RWX candidate
         ├── Contour + Envoy (user-selected ESI ingress)
         └── SAS ESP ESI workloads (only after release and support checks)
 
-External shared NFS server ── WSL networking / export access (unverified alternative)
+Windows hosts mapping for the chosen ESP FQDN (planned; requires WSL endpoint validation)
 ```
 
 ## Decisions and constraints
@@ -31,10 +32,12 @@ External shared NFS server ── WSL networking / export access (unverified alt
 - **Cluster scope:** single node, lab only. No HA or production resilience.
 - **Runtime split:** K3s bundled containerd for Kubernetes pods; separate Docker Engine is required by the supplied ESI v_076 work-environment instructions. cri-dockerd remains an alternative, not the default.
 - **RWO:** ESI v_076 explicitly requires an existing RWO StorageClass for PostgreSQL. K3s's bundled local-path StorageClass is a candidate for this single-node lab, subject to the actual generated PVC and successful testing. Its data is node-local and does not survive loss/recreation of the distro's VHD unless separately backed up.
-- **RWX:** ESI v_076 explicitly requires an existing RWX StorageClass for ESP project storage, but the own-cluster procedure does not state its PVC capacity. A plain directory/hostPath does not provide the required Kubernetes RWX capability: Kubernetes documents hostPath PVs as RWO only. The candidate for this lab is a Linux directory exported by NFS and an NFS provisioner/StorageClass. In-guest NFS is not yet validated; `nfsd` module metadata and nfs-utils exist, but the service is inactive and no server/client/PVC test has run. External NFS remains an alternative. See [order-data review](order-data-review.md).
-- **Ingress:** the user selected Contour. ESI v_076 requires a user-provisioned Contour controller before ESI and a user-provided TLS certificate secret. K3s's bundled Traefik should be disabled so Contour is the intended ingress. K3s ServiceLB is a candidate for Contour Envoy's LoadBalancer service; WSL/Windows reachability still needs validation. No network changes have been made.
-- **Networking:** target output shows WSL virtual interface `172.18.202.179/20`; exact WSL network mode is unconfirmed. IPv4 forwarding is disabled and needs disposition against the selected CNI.
-- **Resources:** snapshot is 8 vCPU and 7.7 GiB RAM; Windows C: mount has 71 GiB free. Compare with actual order image size and VHD/host caps before mirroring.
+- **RWX:** ESI v_076 explicitly requires an existing RWX StorageClass for ESP project storage, but the own-cluster procedure does not state its PVC capacity. A plain directory/hostPath does not provide Kubernetes RWX; Kubernetes documents hostPath PVs as RWO only. User selected an NFS server in this WSL distribution, backed by a dedicated Linux directory, with the NFS CSI driver creating per-claim subdirectories. NFS server capability exists in kernel/module metadata and nfs-utils is installed, but the server is inactive and functionality is untested. The NFS CSI driver requires an already configured NFSv3/v4 server. [Kubernetes hostPath/access modes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/), [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs). See [order-data review](order-data-review.md).
+- **Ingress:** the user selected Contour. General SAS LTS 2026.09 platform requirements specify Kubernetes 1.34–1.36 and Contour 1.33.0 or later; the ESI v_076 workflow requires the user to deploy Contour in an own cluster and configure a user-provided TLS secret. The ESI guide itself does not give a Kubernetes version range, so confirm this general platform range applies to the ESP ESI standalone topology before pinning versions. Disable K3s Traefik and retain K3s ServiceLB for Envoy's LoadBalancer service; validate WSL/Windows reachability. [SAS LTS 2026.09 requirements](https://documentation.sas.com/api/collections/itopscdc/v_047/docsets/itopswn/content/itopswn.pdf?locale=en), [K3s networking](https://docs.k3s.io/networking/networking-services).
+- **Names:** the user selected `espone` as the K3s node name. ESI v_076 requires an FQDN; proposed lab name is `espone.test` with a matching TLS certificate SAN. A Windows hosts mapping is a later user action only after the WSL ingress endpoint is validated. No hosts file or DNS entry has been changed.
+- **K3s pin:** proposed `v1.34.6+k3s1` (March 28, 2026). It fits the Kubernetes 1.34–1.36 version range found in SAS LTS 2026.09 platform notes, but is older than `v1.34.13+k3s1` listed November 3, 2026. Recheck release advisories and SAS support immediately before install. [K3s v1.34 release notes](https://docs.k3s.io/release-notes/v1.34.X)
+- **Networking:** target output shows WSL virtual interface `172.18.202.179/20`; exact WSL network mode is unconfirmed. IPv4 forwarding is now enabled persistently for the planned pod routing; validate actual CNI traffic after K3s installation.
+- **Resources:** latest preflight snapshot is 8 vCPU, 7.7 GiB RAM and 62 GiB free on the Windows C: mount. Compare with actual order image size and VHD/host caps before mirroring.
 - **Release gate:** use the exact ESI image/build and its guide for ESP LTS 2026.09; no support confirmation blocks the user's accepted OL 9.5 project target.
 
 ## Risk register
@@ -42,10 +45,10 @@ External shared NFS server ── WSL networking / export access (unverified alt
 | Risk | Severity | Mitigation / gate |
 |---|---|---|
 | CPU controller is not yet enabled under `system.slice` | Medium | After K3s is installed, enable CPU control with its systemd resource property (`CPUWeight=`), verify controller delegation, and validate pod CPU limits before depending on them |
-| IPv4 forwarding is disabled; swap is not fully reported | High | Review selected K3s/CNI requirements and read `/proc/swaps`; request approval before any changes |
-| ESI-required project RWX storage has no validated backend | High | Decide external versus in-distro NFS path and validate RWX before deploying SAS; no server or provisioner has been installed |
-| 71 GiB free on Windows C: may be tight for image mirroring | High | Confirm image order size and Windows/VHD capacity before downloading images |
-| Target tool inventory is incomplete (yq, Docker, kubectl missing; mirrormgr not checked) | Medium-high | Check tool availability/version and confirm install sources before package changes |
+| Pod networking and swap need runtime validation | Medium-high | IPv4 forwarding is enabled. Validate CNI traffic after K3s install; keep swap unchanged until actual K3s kubelet config/logs are checked. |
+| ESI-required project RWX storage has no validated backend | High | In-distro NFS is selected; validate the server, export, CSI provisioner and multi-pod RWX behavior before deploying SAS |
+| 62 GiB free on Windows C: may be tight for image mirroring | High | Confirm image order size and Windows/VHD capacity before downloading images |
+| Target tool inventory is incomplete (`yq`, `kubectl`, `mirrormgr` missing) | Medium-high | Docker Engine is installed and active; source/version for remaining tools still needs confirmation |
 | Contour ingress and external access are not deployed/validated | High | Disable K3s Traefik, deploy Contour/Envoy and validate WSL-to-Envoy access before ESI |
 | WSL network mode/firewall affects ingress or external storage | Medium-high | Verify reachability before any network changes |
 | Local-path data is tied to one WSL node/VHD | Medium | Define backup/recovery for lab data and avoid treating local-path as shared storage |
@@ -59,5 +62,5 @@ External shared NFS server ── WSL networking / export access (unverified alt
 
 - **Confirmed from supplied target output:** WSL2 kernel, OL 9.5, x86_64, systemd running, cgroup v2 rw mount, iptables-nft, 8 vCPU, 7.7 GiB RAM.
 - **Assumptions:** single-node K3s is suitable for the lab; local-path can satisfy compatible RWO claims; NFS can be configured for RWX.
-- **Unverified:** CPU controller delegation to K3s service/pods after setting a CPU resource property, CNI forwarding behavior, NFS server/client operation, ESI PVC capacities and actual generated claims, VHD/host capacity.
-- **Risks:** pod CPU limits unavailable until CPU controller is enabled and validated; IPv4 forwarding disabled; limited free Windows disk; unresolved RWX behavior.
+- **Unverified:** CPU controller delegation to K3s service/pods after setting a CPU resource property, CNI forwarding behavior, NFS server/client/provisioner operation, ESI PVC capacities and actual generated claims, FQDN resolution and WSL endpoint access, VHD/host capacity.
+- **Risks:** pod CPU limits unavailable until CPU controller is enabled and validated; Docker socket requires sudo for this user; limited free Windows disk; unresolved RWX behavior.
