@@ -1,6 +1,6 @@
 # Temporary Contour route test plan
 
-Status: deployed and validated on 2026-12-07. The temporary namespace, Deployment, Service, and HTTPProxy are present. The pinned image is available to containerd; whether it was pulled during this deployment or was already cached was not recorded.
+Status: deployed and validated on 2026-12-07 from both WSL and Windows. The temporary namespace, Deployment, Service, and HTTPProxy are present. The pinned image is available to containerd; whether it was pulled during this deployment or was already cached was not recorded.
 
 ## Test design
 
@@ -55,6 +55,14 @@ curl --fail --show-error --silent \
 
 Expected response body: `contour-route-ok`. This sends one HTTP request to the WSL node's existing port 80 listener. It does not edit firewall rules, DNS, or Windows hosts. Do not substitute the historical node address without checking the current one.
 
+Test Windows-to-WSL access from PowerShell without changing DNS or the Windows hosts file. Use the current node IP:
+
+```powershell
+curl.exe --fail --show-error --silent --resolve contour-test.espone.test:80:<CURRENT_WSL_NODE_IP> http://contour-test.espone.test/
+```
+
+Expected response: `contour-route-ok`. This sends one HTTP request and makes no persistent Windows or network changes.
+
 ## Changes, risks, and cleanup
 
 Applying the manifest creates one namespace, one Deployment, one ClusterIP Service, and one HTTPProxy. It causes K3s containerd to pull the pinned ~4.4 MB `linux/amd64` image from Docker Hub if it is not cached. The HTTPProxy installs a host-based rule in the existing Envoy; the hostname is test-only and the response is fixed text. No external address or new listening port is created.
@@ -83,7 +91,7 @@ sudo -n /usr/local/bin/k3s kubectl -n contour-test describe httpproxy echo
 curl --fail --show-error --silent --resolve contour-test.espone.test:80:172.18.202.179 http://contour-test.espone.test/
 ```
 
-Results: node `espone` was Ready at `172.18.202.179`. The namespace and all three workload/route objects were created; server-side dry-run passed. Deployment `echo` rolled out successfully with pod `1/1 Running`; Service `echo` had endpoint `10.42.0.9:5678`; HTTPProxy condition was `Valid=True` with reason `Valid`. The request through Envoy returned `contour-route-ok`. The first curl attempt inside the restricted execution sandbox could not connect; retrying the same request with approved unsandboxed access succeeded. `kubectl get endpoints` emitted the Kubernetes v1.33+ deprecation warning; the endpoint was present. Windows-to-WSL access, TLS, and the intended SAS hostname remain untested.
+Results: node `espone` was Ready at `172.18.202.179`. The namespace and all three workload/route objects were created; server-side dry-run passed. Deployment `echo` rolled out successfully with pod `1/1 Running`; Service `echo` had endpoint `10.42.0.9:5678`; HTTPProxy condition was `Valid=True` with reason `Valid`. Requests through Envoy from WSL and Windows returned `contour-route-ok`. The first WSL curl attempt inside the restricted execution sandbox could not connect; retrying with approved unsandboxed access succeeded. The first Windows PowerShell attempt failed to create the WSL interop socket inside the sandbox; retrying with approved unsandboxed access succeeded. The Windows request command was `powershell.exe -NoProfile -NonInteractive -Command "curl.exe --fail --show-error --silent --resolve contour-test.espone.test:80:172.18.202.179 http://contour-test.espone.test/"`. `kubectl get endpoints` emitted the Kubernetes v1.33+ deprecation warning; the endpoint was present. No Windows hosts, firewall, DNS, or network settings were changed. TLS and the intended SAS hostname remain untested.
 
 ## References
 

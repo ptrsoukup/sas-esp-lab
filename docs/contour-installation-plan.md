@@ -91,7 +91,7 @@ Not tested: an application Ingress/HTTPProxy route, TLS with the intended SAS FQ
 
 ### E. Validate an HTTP route and WSL exposure
 
-The disposable echo backend and `HTTPProxy` manifests are in [`config/contour/test-namespace.yaml`](../config/contour/test-namespace.yaml) and [`config/contour/test-route.yaml`](../config/contour/test-route.yaml), with the execution record in [`docs/contour-route-test-plan.md`](contour-route-test-plan.md). Under explicit user approval, the namespace, Deployment, Service, and HTTPProxy were applied; the backend is Ready, Contour reports the HTTPProxy valid, and an HTTP request through Envoy returned the expected response. Windows-to-WSL access, TLS, and the intended SAS hostname remain untested. Do not change Windows hosts or firewall during this stage.
+The disposable echo backend and `HTTPProxy` manifests are in [`config/contour/test-namespace.yaml`](../config/contour/test-namespace.yaml) and [`config/contour/test-route.yaml`](../config/contour/test-route.yaml), with the execution record in [`docs/contour-route-test-plan.md`](contour-route-test-plan.md). Under explicit user approval, the namespace, Deployment, Service, and HTTPProxy were applied; the backend is Ready, Contour reports the HTTPProxy valid, and HTTP requests through Envoy returned the expected response from both WSL and Windows. TLS and the intended SAS hostname remain untested. No Windows hosts or firewall changes were made.
 
 For eventual SAS ingress, validate the ESI-required FQDN and TLS Secret separately. Use the proposed `espone.test` name only if still accepted and ensure the certificate SAN matches it. Do not commit certificate or key files.
 
