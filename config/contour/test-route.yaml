@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: contour-test
+  labels:
+    app.kubernetes.io/name: contour-test-echo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: contour-test-echo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: contour-test-echo
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: echo
+          image: hashicorp/http-echo:1.0.0@sha256:fcb75f691c8b0414d670ae570240cbf95502cc18a9ba57e982ecac589760a186
+          imagePullPolicy: IfNotPresent
+          args:
+            - -listen=:5678
+            - -text=contour-route-ok
+          ports:
+            - name: http
+              containerPort: 5678
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+  namespace: contour-test
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: contour-test-echo
+  ports:
+    - name: http
+      port: 5678
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: echo
+  namespace: contour-test
+spec:
+  ingressClassName: contour
+  virtualhost:
+    fqdn: contour-test.espone.test
+  routes:
+    - conditions:
+        - prefix: /
+      services:
+        - name: echo
+          port: 5678
