@@ -1,6 +1,6 @@
 # Stage 3 — installation plan: host and cluster baseline
 
-Updated: 2026-12-07. This document contains the Stage 3 installation plan and execution record. User-approved host preparation sets A and B have been applied. K3s was installed separately; Contour, NFS, Windows hosts, WSL global configuration, SAS images, and ESI deployment have not been changed or run. See [`docs/k3s-installation.md`](k3s-installation.md).
+Updated: 2026-12-07. This document contains the Stage 3 host-preparation plan and execution record. User-approved host preparation sets A and B and K3s installation are complete. Contour/Envoy was installed afterward under separate approval; see [`docs/contour-installation-plan.md`](contour-installation-plan.md). NFS, Windows hosts, WSL global configuration, SAS images, and ESI deployment have not been changed or run.
 
 ## Decisions recorded
 
@@ -54,7 +54,7 @@ Purpose: satisfy the Docker Engine dependency documented by ESI v_076. Expected 
 ### Deferred until the relevant stage
 
 - K3s was installed under separate user approval. The exact command, SELinux warning handling and validation are recorded in `docs/k3s-installation.md`.
-- Contour and NFS CSI deployment, NFS exports/service enablement, PVC creation, and Windows hosts mapping each require their own stage review and approval.
+- Contour/Envoy installation is complete; test route and external reachability remain pending. NFS CSI deployment, NFS exports/service enablement, PVC creation, and Windows hosts mapping require their own stage review and approval.
 - Do not disable swap unless the actual K3s kubelet configuration/logs show that it is required. If it is required, submit a separate reversible plan after checking how WSL provisions the swap file.
 - Do not install `yq` until its upstream source, pinned version and checksum are recorded. Obtain SAS Mirror Manager using SAS's matching instructions.
 

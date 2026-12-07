@@ -60,7 +60,7 @@ The installer created `/usr/local/bin/k3s`, symlinks for `kubectl` and `crictl`,
 
 Do not run `/usr/local/bin/k3s-uninstall.sh` as a routine rollback: it removes the K3s installation and cluster state. Any uninstall or deletion of cluster resources requires separate approval. There is no existing application cluster data to preserve beyond the newly created K3s state, but it contains generated certificates and credentials and must not be copied into the repository.
 
-Next: deploy and validate Contour/Envoy, then configure the selected in-distro NFS server and NFS CSI RWX storage. These are separate stages and still require approval before making cluster or OS changes.
+Contour v1.33.8 and Envoy v1.38.9 were subsequently installed under separate user approval. See [`contour-installation-plan.md`](contour-installation-plan.md) for the exact command and validation results. Next, validate an approved test route and WSL/Windows reachability, then configure the selected in-distro NFS server and NFS CSI RWX storage. These remain separate stages and require approval before further cluster or OS changes.
 
 ## References
 
