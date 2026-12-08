@@ -80,7 +80,7 @@ These are proposed settings only. Validate that the installed Oracle Linux `nfs-
 
 Export only the dedicated share to the loopback client, use a v4 pseudo-root only if the tested mount path needs it, and keep `root_squash`. Final export options and directory ownership depend on the permissions gate above. Do not export the whole filesystem or a Windows-mounted path.
 
-The installed `nfs-server.service` wants `rpc-statd.service`, `rpc-statd-notify.service`, and `rpcbind.socket`; `rpc-statd` is described by the installed unit as an NFSv2/3 status monitor. The plan is to apply runtime-only masks to `rpc-statd` and `rpc-statd-notify` for the test session, after confirming both are inactive and not already masked, then remove those runtime masks during rollback. The existing rpcbind service/socket will remain untouched. Add the documented v4-only `nfs-mountd.service` drop-in so rpc.mountd starts with `--no-tcp --no-udp`; this daemon remains available locally to set up exports but does not listen for NFSv3 mount requests. Validate this behavior by inspecting all listeners after startup.
+The installed `nfs-server.service` wants `rpc-statd.service`, `rpc-statd-notify.service`, and `rpcbind.socket`; `rpc-statd` is described by the installed unit as an NFSv2/3 status monitor. At the approved setup attempt, `rpc-statd` was inactive/static. `rpc-statd-notify` was already `active (exited)` with `Result=success`; its `sm-notify` process had completed and no listener was associated with it. Leave this pre-existing completed oneshot untouched. The revised proposal applies a runtime-only mask only to inactive `rpc-statd` for the test session and removes that mask during rollback. The existing rpcbind service/socket will remain untouched. Add the documented v4-only `nfs-mountd.service` drop-in so rpc.mountd starts with `--no-tcp --no-udp`; this daemon remains available locally to set up exports but does not listen for NFSv3 mount requests. Validate this behavior by inspecting all listeners after startup.
 
 Start `nfs-server` only for an approved test session; do not enable it. NFSv4 clients do not normally need rpcbind, but this plan leaves the pre-existing rpcbind service/socket unchanged because it is already active and bound to all addresses. The WSL private-network reachability of that existing listener was not tested.
 
@@ -102,9 +102,8 @@ The following is the proposed host-only NFS setup and smoke test. Run only after
 id
 getenforce
 ls -Zd /srv
-systemctl is-active nfs-server.service rpc-statd.service rpc-statd-notify.service rpcbind.service
-systemctl is-enabled nfs-server.service rpc-statd.service rpc-statd-notify.service rpcbind.service
-cat /var/lib/nfs/etab 2>/dev/null || true
+systemctl show nfs-server.service rpc-statd.service rpc-statd-notify.service rpcbind.service -p ActiveState -p SubState -p Result -p UnitFileState
+sudo -n test ! -s /var/lib/nfs/etab
 test ! -e /etc/nfs.conf.d/esp-lab.conf
 test ! -e /etc/exports.d/esp-lab.exports
 test ! -e /etc/systemd/system/nfs-mountd.service.d/v4only.conf
@@ -112,7 +111,7 @@ test ! -e /srv/nfs/esp-rwx
 test ! -e /var/tmp/sas-esp-nfs-client
 ```
 
-Expected: current facts in [the preflight](nfs-rwx-preflight.md), record SELinux mode and `/srv` label, `rpc-statd` and `rpc-statd-notify` inactive and neither already masked, no entries in `/var/lib/nfs/etab`, and all task-specific paths absent. If SELinux is enforcing, review whether the planned export directory label is allowed before creating it; do not change SELinux mode, booleans, or labels in this step. Any other unexpected state aborts pending review. Use `sudo -n` only for commands below that need root.
+Expected: current facts in [the preflight](nfs-rwx-preflight.md), record SELinux mode and `/srv` label, `rpc-statd` inactive and not already masked, and `rpc-statd-notify` active/exited with successful result (pre-existing, left unchanged); no entries in `/var/lib/nfs/etab`, and all task-specific paths absent. If SELinux is enforcing, review whether the planned export directory label is allowed before creating it; do not change SELinux mode, booleans, or labels in this step. Any other unexpected state aborts pending review. Use `sudo -n` only for commands below that need root.
 
 **Create only task-specific configuration and data path:**
 
@@ -140,7 +139,7 @@ ExecStart=
 ExecStart=/usr/sbin/rpc.mountd --no-tcp --no-udp
 EOF
 sudo -n chmod 0644 /etc/systemd/system/nfs-mountd.service.d/v4only.conf
-sudo -n systemctl mask --runtime rpc-statd.service rpc-statd-notify.service
+sudo -n systemctl mask --runtime rpc-statd.service
 sudo -n systemctl daemon-reload
 sudo -n systemctl start nfs-server.service
 ```
@@ -150,14 +149,14 @@ The export root is owned by the invoking test account (UID/GID 1000 in the recor
 **Verify service, protocol, and listeners before mounting:**
 
 ```bash
-systemctl is-active nfs-server.service nfs-mountd.service rpc-statd.service rpc-statd-notify.service rpcbind.service
+systemctl show nfs-server.service nfs-mountd.service rpc-statd.service rpc-statd-notify.service rpcbind.service -p ActiveState -p SubState -p Result -p UnitFileState
 systemctl is-enabled nfs-server.service
 cat /proc/fs/nfsd/versions
 sudo -n exportfs -v
 ss -lntup
 ```
 
-Expected: server and mountd active, rpc-statd inactive, nfs-server still disabled; NFS versions show v3 off, v4.0 on, v4.1/v4.2 off; the share is exported only to `127.0.0.1`; TCP 2049 is bound only to loopback; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind port 111 and existing K3s listeners are expected baseline. If effective protocol/binds differ, do not mount; stop the service and roll back.
+Expected: server and mountd active, rpc-statd inactive, rpc-statd-notify remains active/exited with no process/listener, nfs-server still disabled; NFS versions show v3 off, v4.0 on, v4.1/v4.2 off; the share is exported only to `127.0.0.1`; TCP 2049 is bound only to loopback; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind port 111 and existing K3s listeners are expected baseline. If effective protocol/binds differ, do not mount; stop the service and roll back.
 
 **Host NFSv4.0 smoke test:**
 
@@ -182,7 +181,7 @@ if mountpoint -q /var/tmp/sas-esp-nfs-client; then sudo -n umount /var/tmp/sas-e
 sudo -n systemctl stop nfs-server.service
 sudo -n rm -f /etc/nfs.conf.d/esp-lab.conf /etc/exports.d/esp-lab.exports /etc/systemd/system/nfs-mountd.service.d/v4only.conf
 sudo -n systemctl daemon-reload
-sudo -n systemctl unmask --runtime rpc-statd.service rpc-statd-notify.service
+sudo -n systemctl unmask --runtime rpc-statd.service
 sudo -n rmdir /etc/nfs.conf.d /etc/systemd/system/nfs-mountd.service.d /var/tmp/sas-esp-nfs-client
 ```
 
@@ -222,9 +221,9 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 
 ## Approval-ready actions for the next stage
 
-The read-only preflight is complete. Before requesting approval for B/C (sudo, system files, data directory, and starting NFS), surface the pre-existing wildcard rpcbind listener and confirm whether leaving it unchanged is acceptable. D/E (image downloads, privileged CSI pods, Kubernetes objects/PVCs) remain separate approval gates.
+The original B/C approval was paused because `rpc-statd-notify.service` was active/exited rather than inactive. The revised proposal leaves this completed, pre-existing oneshot untouched and runtime-masks only the inactive `rpc-statd.service`; the user has already approved leaving rpcbind unchanged. Obtain approval for this revised service-mask scope before making changes. D/E (image downloads, privileged CSI pods, Kubernetes objects/PVCs) remain separate approval gates.
 
-Before requesting approval for B/C, provide exact final commands, expected file contents and permissions, affected services/paths/ports, risks, and a rollback that removes only these task-specific files, unexports only this task's export, and stops only the NFS service started for this test. Rollback must preserve the data directory until its contents are reviewed. Do not use `exportfs -ua` because it unexports unrelated shares. Do not uninstall CSI or delete Kubernetes resources as part of rollback without a separate approval.
+Before executing B/C, recheck the preconditions and use the exact commands above. Risks and rollback are documented there: rollback removes only task-specific files, stops the NFS service started for this test, preserves the data directory, and restores the runtime mask state. Do not use `exportfs -ua` manually because it unexports unrelated shares. Do not uninstall CSI or delete Kubernetes resources as part of rollback without a separate approval.
 
 ## References
 
