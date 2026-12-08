@@ -1,0 +1,34 @@
+# Template transcribed from the supplied SAS ESP v_076 guide,
+# "Install an ESP Standalone Environment with ESI in Your Own Kubernetes Cluster".
+# This is not a runnable config. Replace placeholders only in a private ESI workdir.
+# Never put real credentials, kubeconfig, certificate keys, or license files here.
+credentials:
+  containerRegistries:
+    cr.sas.com:
+      password: "REPLACE_WITH_SAS_CONTAINER_REGISTRY_PASSWORD"
+      username: "REPLACE_WITH_SAS_CONTAINER_REGISTRY_USERNAME"
+deployment:
+  container:
+    defaultRegistry: "cr.sas.com"
+    mirrorThirdParty: false
+  domainName: "REPLACE_WITH_APPROVED_ESP_FQDN"
+  postgres:
+    storageClassName: "REPLACE_WITH_VALIDATED_RWO_STORAGE_CLASS"
+  project:
+    storageClassName: "REPLACE_WITH_VALIDATED_RWX_STORAGE_CLASS"
+  namespace: "REPLACE_WITH_APPROVED_ESP_NAMESPACE"
+infrastructure:
+  ingressController: "contour"
+  ingressTLSSecretName: "sas-esp-tls"
+  providerName: byoc
+  resourcePrefix: "REPLACE_WITH_APPROVED_ESP_NAMESPACE"
+order:
+  orderNumber: "0BZQNW"
+  cadence:
+    name: "lts"
+    version: "2026.09"
+  credentials:
+    clientId: "REPLACE_WITH_SAS_ORDERS_API_CLIENT_ID"
+    clientSecret: "REPLACE_WITH_SAS_ORDERS_API_CLIENT_SECRET"
+  license: /workspace/order/license.jwt
+workDir: /workspace

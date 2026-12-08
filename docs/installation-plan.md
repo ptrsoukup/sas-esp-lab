@@ -44,8 +44,8 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 4 — K3s cluster and ingress planning
 
 1. **K3s installed:** `v1.36.7+k3s1`, node name `espone`, bundled containerd. See [`docs/k3s-installation.md`](k3s-installation.md) for exact commands, SELinux installer handling and validation results. The earlier v1.34 pin was superseded after confirming that branch was end of life.
-2. Contour v1.33.8 and Envoy v1.38.9 are installed under separate user approval. The Kustomize overlay sets Envoy Service to ClusterIP and preserves Envoy hostPorts 80/443 to avoid conflict with K3s ServiceLB. Workloads are Ready with service endpoints. Validate a test route and WSL/Windows access, then prepare the SAS TLS secret. See [Contour installation and validation plan](contour-installation-plan.md). [Contour v1.33.8 release](https://github.com/projectcontour/contour/releases/tag/v1.33.8), [SAS LTS 2026.09 requirements](https://documentation.sas.com/api/collections/sasadmincdc/v_060/docsets/itopswn/content/itopswn.pdf?locale=en), [K3s networking](https://docs.k3s.io/networking/networking-services)
-3. Validate node readiness, DNS, CNI, service routing, pod scheduling and access from the intended client.
+2. Contour v1.33.8 and Envoy v1.38.9 are installed under separate user approval. The Kustomize overlay sets Envoy Service to ClusterIP and preserves Envoy hostPorts 80/443 to avoid conflict with K3s ServiceLB. The approved temporary HTTPProxy test is valid and reachable from WSL and Windows; SAS hostname TLS remains untested. See [Contour installation and validation plan](contour-installation-plan.md) and [route-test record](contour-route-test-plan.md). [Contour v1.33.8 release](https://github.com/projectcontour/contour/releases/tag/v1.33.8), [SAS LTS 2026.09 requirements](https://documentation.sas.com/api/collections/sasadmincdc/v_060/docsets/itopswn/content/itopswn.pdf?locale=en), [K3s networking](https://docs.k3s.io/networking/networking-services)
+3. Node readiness and the temporary route have been validated; SAS FQDN/TLS and workload networking remain to validate during storage/ESI stages.
 4. Keep a backup of generated configuration and document recovery.
 
 **Gate:** cluster validation must pass before storage setup.
@@ -53,10 +53,11 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 5 — Storage validation
 
 1. ESI v_076 requires an existing RWO StorageClass for PostgreSQL and an RWX StorageClass for ESP project storage. The own-cluster guide does not state PVC capacities.
-2. Configure/test RWO storage, using K3s local-path if compatible with the generated ESI claim.
-3. Do not use two bare directories as RWO/RWX StorageClasses. Use K3s local-path for RWO and an NFS server in Oracle Linux WSL backed by a dedicated directory, plus NFS CSI dynamic provisioning for RWX. The NFS CSI driver requires an existing NFSv3/v4 server and dynamically creates claim subdirectories. Validate export, permissions, server/client mounts and multiple-pod RWX behavior. [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs)
-4. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
-5. Verify read/write from separate pods, ownership, permissions, reclaim behavior and persistence across pod restart. Avoid deleting PVCs during validation.
+2. The approved 2026-12-08 read-only cluster inventory found only the default `local-path` StorageClass and no PVs/PVCs. `local-path` is an RWO candidate, not yet validated with an ESI-like claim. See [ESI preparation and inventory](esi-preparation.md).
+3. Configure/test RWO storage, using K3s local-path if compatible with the generated ESI claim.
+4. Do not use two bare directories as RWO/RWX StorageClasses. The user-selected design is K3s local-path for RWO and an NFS server in Oracle Linux WSL backed by a dedicated directory, plus NFS CSI dynamic provisioning for RWX. The user has ruled out changing the WSL kernel and specified a test-only, non-internet-exposed environment. The read-only NFS preflight found `nfs-server` inactive/disabled, active `rdma=y` in `/etc/nfs.conf`, and rpcbind active/enabled on wildcard IPv4/IPv6 port 111; no listener on 2049 or 20049 was observed. The proposed mitigation is NFSv4.0 only, loopback binding, explicit `rdma=n`, manual service start, and separate treatment of pre-existing rpcbind. This is risk reduction, not a kernel fix. Validate host mounts, exact permissions, and multi-pod RWX behavior before ESI. See [NFS RWX plan](nfs-rwx-plan.md) and [NFS preflight](nfs-rwx-preflight.md). [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs)
+5. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
+6. Verify read/write from separate pods, ownership, permissions, reclaim behavior and persistence across pod restart. Avoid deleting PVCs during validation.
 
 **Gate:** all required access modes and permission semantics must pass before ESI.
 
@@ -74,6 +75,8 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 2. Keep ESI work directory and credentials restricted; use placeholders in repository examples.
 3. Review rendered configuration and target namespace/storage selections.
 4. Run ESI only after a separate explicit approval.
+
+Preparation template and gated prerequisites are recorded in [`docs/esi-preparation.md`](esi-preparation.md) and [`config/esp/sas-esp-esi.yaml.example`](../config/esp/sas-esp-esi.yaml.example). RWO/RWX storage validation remains a prerequisite; ESI has not been initialized or run.
 
 ## Stage 8 — Post-deployment validation
 

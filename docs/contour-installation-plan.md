@@ -1,6 +1,6 @@
 # Contour installation and validation plan
 
-Updated: 2026-12-07. Contour/Envoy installed after explicit user approval. HTTP route, TLS for the SAS FQDN, and WSL/Windows reachability are not yet validated.
+Updated: 2026-12-08. Contour/Envoy installed after explicit user approval. The temporary HTTP route is valid and reachable from WSL and Windows. TLS for the SAS FQDN remains untested.
 
 ## Selected release
 
@@ -87,7 +87,7 @@ Success criteria: Contour deployment available; all Contour and Envoy pods Ready
 
 Observed: Deployment `contour` successfully rolled out; both Contour replicas are `1/1 Running`; Envoy DaemonSet pod is `2/2 Running`; cert-generation Job is `Complete 1/1`. Services `contour` and `envoy` are ClusterIP; both have ready endpoints. The five Contour CRDs are present. No ServiceLB helper pod was created for Envoy because its service is ClusterIP. Events showed transient certificate-mount failures before the certgen Job completed and short initial Contour readiness failures; current pods are Ready, with zero restarts. The Endpoints API query emitted a Kubernetes deprecation warning; it did not affect the results.
 
-Not tested: an application Ingress/HTTPProxy route, TLS with the intended SAS FQDN, or HTTP/HTTPS reachability from the WSL host or Windows. These need a separately approved test workload/route and network-validation step.
+Not tested at the time of this earlier validation: an application Ingress/HTTPProxy route, TLS with the intended SAS FQDN, or HTTP/HTTPS reachability from the WSL host or Windows. The later route-test results are recorded below and in [`docs/contour-route-test-plan.md`](contour-route-test-plan.md).
 
 ### E. Validate an HTTP route and WSL exposure
 
