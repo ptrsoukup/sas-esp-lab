@@ -1,6 +1,6 @@
 # NFS RWX storage plan for the SAS ESP lab
 
-Status: proposed implementation plan only. No NFS configuration, service, Kubernetes resource, or WSL kernel has been changed. The user has specified that the WSL kernel must not be changed, and that this is a test-only environment that is neither internet-exposed nor intended to provide services.
+Status: NFSv4.0 host configuration and local mount/write smoke test completed under explicit approval on 2026-12-08. NFS CSI and Kubernetes RWX validation remain pending. The user has specified that the WSL kernel must not be changed, and that this is a test-only environment that is neither internet-exposed nor intended to provide services.
 
 ## Decision and scope
 
@@ -10,7 +10,7 @@ Proposed NFS safety constraints:
 
 - Offer NFSv4.0 only; disable NFSv3, NFSv4.1, and NFSv4.2 for this test.
 - Bind the NFS service to `127.0.0.1` and export only the dedicated lab share to the loopback client.
-- Explicitly disable NFS over RDMA (`rdma=n`): the current `/etc/nfs.conf` contains active `rdma=y`, even though no RDMA NFS listener is present while the NFS server is stopped.
+- Explicitly disable NFS over RDMA (`rdma=n`): the original `/etc/nfs.conf` had active `rdma=y`; the approved task-specific drop-in now overrides it. No RDMA NFS listener is present.
 - Do not add a Windows port proxy, host mapping, firewall rule, or WSL/global configuration.
 - Start the NFS service manually for the test; do not enable it at boot.
 - Before and after startup, inspect listening addresses and protocol versions. Require the new NFS TCP listener on 2049 to be loopback-only and no RDMA listener on 20049. The existing rpcbind listener on port 111 is already bound to all IPv4/IPv6 addresses; leave it unchanged for this plan, do not describe the whole host as loopback-only, and decide separately if its existing exposure must be addressed. NFSv4-only does not normally need rpcbind.
@@ -21,12 +21,12 @@ NFSv4.0 loopback client behavior from host-networked CSI pods is a hypothesis to
 ## Current evidence
 
 - **Confirmed, from the approved 2026-12-08 target inventory:** K3s node `espone` is Ready; it uses K3s containerd. The cluster has only the default `local-path` StorageClass and no PVs/PVCs or RWX StorageClass.
-- **Confirmed, from earlier target discovery:** NFS utilities and an `nfsd` module file are present; `nfs-server.service` was inactive. This does not prove that the server starts or can bind/mount under this WSL kernel.
-- **Confirmed, from this preflight's configuration read:** `/etc/nfs.conf` has active `rdma=y`; it must be overridden to `rdma=n` for the proposed test. No NFS/RDMA listener was observed while the server was stopped.
-- **Confirmed, from this preflight's direct no-sudo runtime checks:** `nfs-server` is inactive/disabled; `rpcbind` is active/enabled and TCP/UDP 111 binds to wildcard IPv4 and IPv6. No listener on NFS 2049 or RDMA NFS 20049 was observed. This rpcbind state predates the proposed NFS test and this plan does not change it.
+- **Confirmed, from this approved host test:** `/etc/nfs.conf.d/esp-lab.conf`, the dedicated export, and the `nfs-mountd` v4-only drop-in are applied. NFSv4.0 mount/write/read/unmount succeeded over loopback. `nfs-server` is manually active and remains disabled at boot.
+- **Confirmed, from the preflight and post-start checks:** rpcbind TCP/UDP 111 remains wildcard-bound and unchanged; NFS TCP 2049 listens only on `127.0.0.1`; no listener was observed on 20049 or additional NFSv3 mountd ports. The service and export do not alter the user's WSL/network/firewall settings.
+- **Confirmed, from the approved setup:** NFSv3, NFSv4.1, NFSv4.2, and RDMA were disabled in the NFS server config. `/proc/fs/nfsd/versions` returned `-3 +4 -4.1 -4.2`; an explicit v4.0 client mount succeeded.
 - **Confirmed, from the current K3s inventory:** the target kernel reports `6.18.58.1-microsoft-standard-WSL2`.
 - **External security finding:** CVE-2026-99362 concerns the Linux NFS server's NFSv4.1/4.2 session path. The kernel CVE notice lists fixes across maintained upstream branches; this plan does not assert whether Microsoft's exact WSL build has a backport. The project's mitigation is to disable affected protocol versions and keep the server loopback-only. Verify the actual protocol state after service start.
-- **Unverified:** NFSv4.0 server startup, loopback binding, NFSv4 pseudo-root export, pod-to-loopback reachability, CSI provisioning, multi-pod RWX behavior, permissions, and persistence.
+- **Confirmed:** server startup, loopback binding, pseudo-root export and host-side write/read. **Unverified:** pod-to-loopback reachability, CSI provisioning, multi-pod RWX behavior, SAS workload permissions, and persistence through Kubernetes pods.
 - **User decision:** do not update the WSL kernel; environment is for a non-internet-exposed test and will not provide services.
 
 ## Proposed versions and Kubernetes objects
@@ -92,9 +92,9 @@ Start `nfs-server` only for an approved test session; do not enable it. NFSv4 cl
 
 Passing this stage validates host NFS only; it does not prove Kubernetes RWX.
 
-### Proposed exact commands for B/C — approval required
+### Executed commands and results for B/C — user approved
 
-The following is the proposed host-only NFS setup and smoke test. Run only after explicit approval. Stop before any mutation if a path already exists, `nfs-server` is not inactive/disabled, `rpc-statd` is active/already masked, or an existing export is found. The commands do not install packages, enable services, modify the firewall, change the WSL kernel/network, or touch Kubernetes.
+The following host-only NFS setup and smoke test were executed after explicit approval. Before mutation, checks confirmed all paths absent, `nfs-server` inactive/disabled, `rpc-statd` inactive/static and unmasked, `rpc-statd-notify` active/exited/successful (left unchanged), SELinux disabled, and the prior export table empty. No packages were installed, no service was enabled, and no firewall, WSL kernel/network, or Kubernetes setting was changed.
 
 **Preconditions and baseline** (read-only):
 
@@ -111,7 +111,7 @@ test ! -e /srv/nfs/esp-rwx
 test ! -e /var/tmp/sas-esp-nfs-client
 ```
 
-Expected: current facts in [the preflight](nfs-rwx-preflight.md), record SELinux mode and `/srv` label, `rpc-statd` inactive and not already masked, and `rpc-statd-notify` active/exited with successful result (pre-existing, left unchanged); no entries in `/var/lib/nfs/etab`, and all task-specific paths absent. If SELinux is enforcing, review whether the planned export directory label is allowed before creating it; do not change SELinux mode, booleans, or labels in this step. Any other unexpected state aborts pending review. Use `sudo -n` only for commands below that need root.
+The precondition commands and outcomes are recorded in [the preflight report](nfs-rwx-preflight.md). SELinux was disabled, and the setup proceeded only after confirming the remaining expected states.
 
 **Create only task-specific configuration and data path:**
 
@@ -156,7 +156,7 @@ sudo -n exportfs -v
 ss -lntup
 ```
 
-Expected: server and mountd active, rpc-statd inactive, rpc-statd-notify remains active/exited with no process/listener, nfs-server still disabled; NFS versions show v3 off, v4.0 on, v4.1/v4.2 off; the share is exported only to `127.0.0.1`; TCP 2049 is bound only to loopback; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind port 111 and existing K3s listeners are expected baseline. If effective protocol/binds differ, do not mount; stop the service and roll back.
+Observed: server and mountd active, rpc-statd inactive/runtime-masked, rpc-statd-notify unchanged active/exited, nfs-server still disabled at boot; the configured server versions were `-3 +4 -4.1 -4.2`, and an explicit v4.0 mount succeeded. The share is exported only to `127.0.0.1`; TCP 2049 is bound only to loopback; there is no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind port 111 and K3s listeners remain unchanged.
 
 **Host NFSv4.0 smoke test:**
 
@@ -208,12 +208,12 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 
 | Finding | Classification | Impact / mitigation |
 |---|---|---|
-| NFS server is not yet configured or tested in WSL | Unverified | It may fail to start or mount; test host NFS before adding CSI. |
-| Existing NFS configuration sets `rdma=y` | Confirmed in preflight | Explicitly override with `rdma=n` before starting NFS; verify no port 20049 listener. |
+| Kubernetes NFS CSI and RWX PVC path | Unverified | Host NFS passed; install/test CSI separately before ESI. |
+| Base NFS configuration set `rdma=y` | Confirmed in preflight | Task-specific override `rdma=n` is active; verify no port 20049 listener. |
 | Exact WSL kernel CVE backport status is unknown | Unverified | Disable NFSv4.1/4.2 and bind loopback-only for this isolated test; do not present this as a kernel fix or production security posture. |
 | CSI uses host networking and a privileged mount container | Confirmed in pinned upstream manifest | Broadens the cluster component's host access; review pinned manifests and keep the cluster single-user/test-only. |
 | Loopback reachability from host-network CSI pods | Assumption | Validate with a disposable claim before ESI. |
-| Existing rpcbind wildcard listener | Confirmed | TCP/UDP 111 already bind to wildcard IPv4/IPv6 while `nfs-server` is inactive. This plan leaves it unchanged; it does not claim all RPC services are loopback-only. Decide separately whether the existing listener is acceptable in the test environment. |
+| Existing rpcbind wildcard listener | Confirmed | TCP/UDP 111 remain bound to wildcard IPv4/IPv6. This plan leaves rpcbind unchanged and does not claim all RPC services are loopback-only. |
 | SAS storage ownership/permissions | Unverified | Resolve from ESI-generated configuration; do not guess UID/GID. |
 | Test-only environment is not internet-exposed | User-stated constraint | Keep Windows/WSL networking untouched; this does not remove local or kernel risk. |
 | NFS capacity request is not a hard quota | Driver limitation to verify for pinned version | Treat requested capacity as scheduling/accounting unless a separately validated quota mechanism is configured. |
@@ -221,9 +221,7 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 
 ## Approval-ready actions for the next stage
 
-The original B/C approval was paused because `rpc-statd-notify.service` was active/exited rather than inactive. The revised proposal leaves this completed, pre-existing oneshot untouched and runtime-masks only the inactive `rpc-statd.service`; the user has already approved leaving rpcbind unchanged. Obtain approval for this revised service-mask scope before making changes. D/E (image downloads, privileged CSI pods, Kubernetes objects/PVCs) remain separate approval gates.
-
-Before executing B/C, recheck the preconditions and use the exact commands above. Risks and rollback are documented there: rollback removes only task-specific files, stops the NFS service started for this test, preserves the data directory, and restores the runtime mask state. Do not use `exportfs -ua` manually because it unexports unrelated shares. Do not uninstall CSI or delete Kubernetes resources as part of rollback without a separate approval.
+The host NFS stage is complete and the service is manually active. Next prepare and present the pinned CSI driver manifest/image review for separate approval. Installing CSI images and creating StorageClass/PVC/pod test resources remain separate approval gates. The export directory ownership supports the host user's smoke test only; do not assume it supports CSI provisioning or SAS workload UIDs.
 
 ## References
 

@@ -1,10 +1,10 @@
-# NFS RWX read-only preflight
+# NFS RWX preflight and host smoke test
 
-Date: 2026-12-08. Scope: read-only discovery only. No `sudo`, file writes, service starts, mounts, network changes, or Kubernetes changes were performed.
+Date: 2026-12-08. The discovery preflight was read-only. The later NFS host configuration and local mount test were performed under separate explicit user approval and are recorded below. No kernel, firewall, Windows/WSL networking, or Kubernetes changes were made.
 
 ## Execution context and outcome
 
-The first pass ran in the restricted inspection shell. It reported Oracle Linux Server 9.5 and the WSL kernel identity, but the sandbox blocked systemd bus access, netlink, and localhost RPC. After approval, the blocked read-only checks were rerun without `sudo` outside that sandbox. Those direct checks obtained the service, listener, address/route, RPC, and capacity state below. The attempted Kubernetes read still could not read `/etc/rancher/k3s/k3s.yaml`; no kubeconfig contents were read. No files or services were changed.
+The first pass ran in the restricted inspection shell. It reported Oracle Linux Server 9.5 and the WSL kernel identity, but the sandbox blocked systemd bus access, netlink, and localhost RPC. After approval, the blocked read-only checks were rerun without `sudo` outside that sandbox. Those direct checks obtained the service, listener, address/route, RPC, and capacity state below. The attempted Kubernetes read still could not read `/etc/rancher/k3s/k3s.yaml`; no kubeconfig contents were read. The preflight itself changed no files or services; the subsequent approved NFS setup is documented at the end of this report.
 
 ## Results
 
@@ -35,10 +35,34 @@ During the initial read-only preflight, no command invoked `sudo`; blocked syste
 
 ## Assessment and next gate
 
-The read-only preflight confirms that NFS server support is not active, `/etc/exports` is empty, and no NFS listener on port 2049 or RDMA NFS listener on 20049 was observed. The active NFS config has `rdma=y`, so any later test config must explicitly override it to `rdma=n`. rpcbind is active/enabled and listens on all IPv4/IPv6 addresses on port 111; this pre-existing listener remains unchanged. NFSv4-only does not normally need rpcbind. The user's non-internet-exposed constraint has not been independently tested; wildcard binds alone do not prove internet reachability.
+At preflight time, NFS server support was inactive, `/etc/exports` empty, and there was no NFS listener on 2049 or RDMA listener on 20049. The active NFS config had `rdma=y`, which the approved test configuration overrides with `rdma=n`. rpcbind remains active/enabled on wildcard IPv4/IPv6 port 111; it was not changed. The user's non-internet-exposed constraint has not been independently tested; wildcard binds alone do not prove internet reachability.
 
-The user approved leaving the pre-existing rpcbind service/socket untouched. The wildcard K3s API and kubelet listeners remain existing state; this workflow does not modify them. The preflight and setup precondition checks made no NFS configuration/service changes. CSI installation and test PVC/pod creation remain separate approval gates.
+The user approved leaving the pre-existing rpcbind service/socket untouched. The wildcard K3s API and kubelet listeners remain existing state; this workflow did not modify them. The NFS host setup and smoke test passed, but no RWX StorageClass or Kubernetes PVC was created. CSI installation and test PVC/pod creation remain separate approval gates.
 
 ## Approved NFS setup precondition check — 2026-12-08
 
 The user approved the proposed NFSv4.0 host configuration and smoke test. The initial checks were run before any mutation. Commands included `id`, `getenforce`, `ls -Zd /srv`, `systemctl show` for the NFS/RPC units, a read-only `sudo -n test -s /var/lib/nfs/etab`, path-existence checks, and `ss` filtered to ports 111/2049/20049. Results: `nfs-server` inactive/disabled; `rpc-statd` inactive/static; `rpc-statd-notify` active/exited/static with `Result=success` and `ExecMainStatus=0` (the `sm-notify` process completed at system startup); `rpcbind` active/enabled; SELinux disabled; export table empty; every proposed config/data/mount path absent; ports 2049 and 20049 absent, rpcbind 111 still wildcard-bound. The active/exited notify unit is not a running daemon and has no listener. No NFS configuration or service was changed. The original proposal to mask that unit was revised to leave it untouched and runtime-mask only the inactive `rpc-statd.service`.
+
+## Approved NFS host setup and smoke test — 2026-12-08
+
+After the user approved the revised service handling, the configuration and test sequence in [the NFS plan](nfs-rwx-plan.md) was executed, with the runtime mask limited to `rpc-statd.service`; the already-completed `rpc-statd-notify.service` was left untouched.
+
+Changes made:
+
+- Created `/etc/nfs.conf.d/esp-lab.conf`: bind NFS to `127.0.0.1`; disable NFSv3, NFSv4.1, NFSv4.2, and RDMA; keep NFSv4.0 enabled.
+- Created `/etc/exports.d/esp-lab.exports`: export `/srv/nfs/esp-rwx` only to `127.0.0.1`, read/write, `sync`, `root_squash`, `no_subtree_check`, `fsid=0`.
+- Created `/etc/systemd/system/nfs-mountd.service.d/v4only.conf` to run `rpc.mountd --no-tcp --no-udp`.
+- Created `/srv/nfs/esp-rwx`, owned by `alexbashiot:alexbashiot`, mode `0770`.
+- Runtime-masked the inactive `rpc-statd.service`, reloaded systemd, and started `nfs-server.service` manually. `nfs-server` remains disabled at boot. `rpcbind` was left active/enabled and unchanged.
+
+Validation:
+
+- `nfs-server.service` and `nfs-mountd.service` are active; `nfs-server` is still disabled at boot. `rpc-statd` is inactive and runtime-masked. `rpc-statd-notify` remains active/exited (pre-existing, successful oneshot); rpcbind remains active.
+- `sudo -n cat /proc/fs/nfsd/versions` returned `-3 +4 -4.1 -4.2`; the explicit NFSv4.0 client mount below succeeded.
+- `sudo -n exportfs -v` showed only `/srv/nfs/esp-rwx` for `127.0.0.1`, with `rw,sync,fsid=0,root_squash`.
+- `ss -lntup` showed NFS TCP 2049 only on `127.0.0.1`; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind 111, K3s API 6443, and kubelet 10250 listeners remain.
+- Mounted `127.0.0.1:/` at `/var/tmp/sas-esp-nfs-client` with `vers=4.0,proto=tcp,hard`. `findmnt` reported `FSTYPE nfs4`, `rw`, `vers=4.0`, `proto=tcp`, `addr=127.0.0.1`. As `alexbashiot`, created/read/removed a disposable file and directory. The mount was unmounted and the now-empty temporary mountpoint removed.
+
+The NFS server/export remain configured and manually active for the next separately approved CSI stage. No NFS CSI driver, Kubernetes StorageClass/PVC, namespace, or pod was installed or created. Therefore this is a successful host NFS test, not yet proof of Kubernetes RWX.
+
+Commands executed are the precondition, configuration, verification, and host smoke-test blocks in [the NFS plan](nfs-rwx-plan.md). The applied difference from the original proposal was to leave `rpc-statd-notify.service` untouched and mask only `rpc-statd.service`.
