@@ -64,13 +64,12 @@ Under a later approved sudo change, add only task-specific files, proposed paths
 - `/etc/exports.d/esp-lab.exports`
 - dedicated data root such as `/srv/nfs/esp-rwx`
 
-The candidate NFS daemon settings are:
+The candidate NFS daemon settings are (leave `vers4` commented; the RHEL 9 v4-only procedure warns against setting it when selecting specific minor versions):
 
 ```ini
 [nfsd]
 host=127.0.0.1
 vers3=n
-vers4=y
 vers4.0=y
 vers4.1=n
 vers4.2=n
@@ -81,7 +80,9 @@ These are proposed settings only. Validate that the installed Oracle Linux `nfs-
 
 Export only the dedicated share to the loopback client, use a v4 pseudo-root only if the tested mount path needs it, and keep `root_squash`. Final export options and directory ownership depend on the permissions gate above. Do not export the whole filesystem or a Windows-mounted path.
 
-Start `nfs-server` only for an approved test session; do not enable it. Do not stop or change the already-active `rpcbind` service without first checking its users and listeners. NFSv4 clients do not normally need rpcbind, but this design must not assume that a pre-existing rpcbind listener is harmless or loopback-only.
+The installed `nfs-server.service` wants `rpc-statd.service`, `rpc-statd-notify.service`, and `rpcbind.socket`; `rpc-statd` is described by the installed unit as an NFSv2/3 status monitor. The plan is to apply runtime-only masks to `rpc-statd` and `rpc-statd-notify` for the test session, after confirming both are inactive and not already masked, then remove those runtime masks during rollback. The existing rpcbind service/socket will remain untouched. Add the documented v4-only `nfs-mountd.service` drop-in so rpc.mountd starts with `--no-tcp --no-udp`; this daemon remains available locally to set up exports but does not listen for NFSv3 mount requests. Validate this behavior by inspecting all listeners after startup.
+
+Start `nfs-server` only for an approved test session; do not enable it. NFSv4 clients do not normally need rpcbind, but this plan leaves the pre-existing rpcbind service/socket unchanged because it is already active and bound to all addresses. The WSL private-network reachability of that existing listener was not tested.
 
 ### C. Validate local NFS before Kubernetes
 
@@ -90,6 +91,104 @@ Start `nfs-server` only for an approved test session; do not enable it. Do not s
 3. Unmount the test mount and confirm server logs and export state. These operations need root privileges and a separate approval.
 
 Passing this stage validates host NFS only; it does not prove Kubernetes RWX.
+
+### Proposed exact commands for B/C — approval required
+
+The following is the proposed host-only NFS setup and smoke test. Run only after explicit approval. Stop before any mutation if a path already exists, `nfs-server` is not inactive/disabled, `rpc-statd` is active/already masked, or an existing export is found. The commands do not install packages, enable services, modify the firewall, change the WSL kernel/network, or touch Kubernetes.
+
+**Preconditions and baseline** (read-only):
+
+```bash
+id
+getenforce
+ls -Zd /srv
+systemctl is-active nfs-server.service rpc-statd.service rpc-statd-notify.service rpcbind.service
+systemctl is-enabled nfs-server.service rpc-statd.service rpc-statd-notify.service rpcbind.service
+cat /var/lib/nfs/etab 2>/dev/null || true
+test ! -e /etc/nfs.conf.d/esp-lab.conf
+test ! -e /etc/exports.d/esp-lab.exports
+test ! -e /etc/systemd/system/nfs-mountd.service.d/v4only.conf
+test ! -e /srv/nfs/esp-rwx
+test ! -e /var/tmp/sas-esp-nfs-client
+```
+
+Expected: current facts in [the preflight](nfs-rwx-preflight.md), record SELinux mode and `/srv` label, `rpc-statd` and `rpc-statd-notify` inactive and neither already masked, no entries in `/var/lib/nfs/etab`, and all task-specific paths absent. If SELinux is enforcing, review whether the planned export directory label is allowed before creating it; do not change SELinux mode, booleans, or labels in this step. Any other unexpected state aborts pending review. Use `sudo -n` only for commands below that need root.
+
+**Create only task-specific configuration and data path:**
+
+```bash
+sudo -n install -d -o root -g root -m 0755 /etc/nfs.conf.d
+sudo -n install -d -o root -g root -m 0755 /etc/systemd/system/nfs-mountd.service.d
+sudo -n install -d -o alexbashiot -g alexbashiot -m 0770 /srv/nfs/esp-rwx
+sudo -n tee /etc/nfs.conf.d/esp-lab.conf >/dev/null <<'EOF'
+[nfsd]
+host=127.0.0.1
+vers3=n
+vers4.0=y
+vers4.1=n
+vers4.2=n
+rdma=n
+EOF
+sudo -n chmod 0644 /etc/nfs.conf.d/esp-lab.conf
+sudo -n tee /etc/exports.d/esp-lab.exports >/dev/null <<'EOF'
+/srv/nfs/esp-rwx 127.0.0.1(rw,sync,root_squash,no_subtree_check,fsid=0)
+EOF
+sudo -n chmod 0644 /etc/exports.d/esp-lab.exports
+sudo -n tee /etc/systemd/system/nfs-mountd.service.d/v4only.conf >/dev/null <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/rpc.mountd --no-tcp --no-udp
+EOF
+sudo -n chmod 0644 /etc/systemd/system/nfs-mountd.service.d/v4only.conf
+sudo -n systemctl mask --runtime rpc-statd.service rpc-statd-notify.service
+sudo -n systemctl daemon-reload
+sudo -n systemctl start nfs-server.service
+```
+
+The export root is owned by the invoking test account (UID/GID 1000 in the recorded target) with mode `0770`; `root_squash` remains enabled. This permits the host user's smoke test while avoiding an invented SAS UID/GID. It does not yet solve permissions for the CSI controller or SAS workloads.
+
+**Verify service, protocol, and listeners before mounting:**
+
+```bash
+systemctl is-active nfs-server.service nfs-mountd.service rpc-statd.service rpc-statd-notify.service rpcbind.service
+systemctl is-enabled nfs-server.service
+cat /proc/fs/nfsd/versions
+sudo -n exportfs -v
+ss -lntup
+```
+
+Expected: server and mountd active, rpc-statd inactive, nfs-server still disabled; NFS versions show v3 off, v4.0 on, v4.1/v4.2 off; the share is exported only to `127.0.0.1`; TCP 2049 is bound only to loopback; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind port 111 and existing K3s listeners are expected baseline. If effective protocol/binds differ, do not mount; stop the service and roll back.
+
+**Host NFSv4.0 smoke test:**
+
+```bash
+sudo -n install -d -o alexbashiot -g alexbashiot -m 0750 /var/tmp/sas-esp-nfs-client
+sudo -n mount -t nfs -o vers=4.0,proto=tcp,hard 127.0.0.1:/ /var/tmp/sas-esp-nfs-client
+findmnt --target /var/tmp/sas-esp-nfs-client -o SOURCE,FSTYPE,OPTIONS
+mkdir /var/tmp/sas-esp-nfs-client/.esp-rwx-host-smoke
+printf '%s\n' 'NFSv4.0 host smoke test' > /var/tmp/sas-esp-nfs-client/.esp-rwx-host-smoke/result.txt
+test "$(cat /var/tmp/sas-esp-nfs-client/.esp-rwx-host-smoke/result.txt)" = 'NFSv4.0 host smoke test'
+rm /var/tmp/sas-esp-nfs-client/.esp-rwx-host-smoke/result.txt
+rmdir /var/tmp/sas-esp-nfs-client/.esp-rwx-host-smoke
+sudo -n umount /var/tmp/sas-esp-nfs-client
+```
+
+This verifies only a local host mount and write. It does not install CSI or prove RWX from Kubernetes pods.
+
+**Rollback if stopping the test:**
+
+```bash
+if mountpoint -q /var/tmp/sas-esp-nfs-client; then sudo -n umount /var/tmp/sas-esp-nfs-client; fi
+sudo -n systemctl stop nfs-server.service
+sudo -n rm -f /etc/nfs.conf.d/esp-lab.conf /etc/exports.d/esp-lab.exports /etc/systemd/system/nfs-mountd.service.d/v4only.conf
+sudo -n systemctl daemon-reload
+sudo -n systemctl unmask --runtime rpc-statd.service rpc-statd-notify.service
+sudo -n rmdir /etc/nfs.conf.d /etc/systemd/system/nfs-mountd.service.d /var/tmp/sas-esp-nfs-client
+```
+
+Run the rollback only for this task's files and units. `systemctl stop nfs-server` runs `exportfs -au`, so the precondition that the original export table is empty is required. `rmdir` removes only empty directories and fails safely otherwise. Preserve `/srv/nfs/esp-rwx` and `/srv/nfs` with any data for review. The smoke-test file and directory are removed by the test commands. Do not stop rpcbind, disable any service, or use `exportfs -ua` directly.
+
+The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect on the installed OL 9.5 units through the listener check. Oracle Linux documentation confirms NFSv4 does not need rpcbind on the wire and that nfs-mountd is still used locally to set up exports. See [RHEL 9 NFSv4-only guidance](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_and_using_network_file_services/deploying-an-nfs-server_configuring-and-using-network-file-services#configuring-an-nfsv4-only-server_deploying-an-nfs-server) and [Oracle Linux 9 NFS services](https://docs.oracle.com/en/operating-systems/oracle-linux/9/nfs/about-nfs-services_concept.html).
 
 ### D. Install the pinned NFS CSI driver
 
