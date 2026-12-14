@@ -1,6 +1,6 @@
 # NFS CSI installation and RWX test plan
 
-Status: upstream review and local test manifests prepared on 2026-12-08. On 2026-12-14, the approved NFS RDMA correction and `all_squash,anonuid=1000,anongid=1000` host test completed successfully. The NFS CSI driver `v4.13.6` was then downloaded, verified, server-side dry-run validated, and installed after approval. Its controller and node DaemonSet are healthy. The NFS RWX test namespace, StorageClass, PVC, and pods have not been created; that remains a separate approval gate.
+Status: NFS RDMA correction and all-squash host test completed on 2026-12-14. NFS CSI `v4.13.6` is installed and healthy. The approved RWX Kubernetes test also completed: namespace, StorageClass, PVC/PV, and two test pods are present; both pods read each other's files. Keep these test resources and data until a separately approved cleanup plan.
 
 ## Decision
 
@@ -33,7 +33,7 @@ Image tags are pinned by the release manifests; registry digests were not resolv
 
 ## NFS permissions and identity mapping
 
-The original `root_squash` export used `/srv/nfs/esp-rwx` mode `0770`, owned by `alexbashiot` (UID/GID 1000). Under that configuration, the CSI controller's root-originated NFS `CreateVolume` request was mapped to the anonymous UID/GID and could not create a PVC subdirectory. The user selected and approved a test-only mapping of all NFS identities to UID/GID 1000 using `all_squash,anonuid=1000,anongid=1000`; this export is now active and a host-originated write/read smoke test passed. CSI PVC provisioning remains untested. This mapping makes test identities equivalent on the share and removes per-user isolation; do not use it for multi-tenant or production data. Do not use `no_root_squash` as a shortcut. Linux `exports(5)` documents the root/all squash and anonymous UID/GID mapping behavior. [exports(5)](https://www.man7.org/linux/man-pages/man5/exports.5.html)
+The original `root_squash` export used `/srv/nfs/esp-rwx` mode `0770`, owned by `alexbashiot` (UID/GID 1000). Under that configuration, the CSI controller's root-originated NFS `CreateVolume` request was mapped to the anonymous UID/GID and could not create a PVC subdirectory. The user selected and approved a test-only mapping of all NFS identities to UID/GID 1000 using `all_squash,anonuid=1000,anongid=1000`; this export is now active and a host-originated write/read smoke test passed. This mapping makes test identities equivalent on the share and removes per-user isolation; do not use it for multi-tenant or production data. PVC provisioning and two-pod shared-file checks later passed as recorded below; SAS-specific UID/claim behavior remains untested. Do not use `no_root_squash` as a shortcut. Linux `exports(5)` documents the root/all squash and anonymous UID/GID mapping behavior. [exports(5)](https://www.man7.org/linux/man-pages/man5/exports.5.html)
 
 ## Newly found NFS RDMA configuration issue
 
@@ -89,9 +89,9 @@ This changed `/etc/nfs.conf` by removing only the two active NFSd RDMA keys and 
 
 The test pods use UID/GID 1000 solely to validate the proposed single-user test mapping. This does not establish or assume the SAS ESP workload UID/GID. Determine that identity from the ESI-generated workload before using the StorageClass for SAS.
 
-## Prepared disposable RWX manifests
+## RWX test manifests and results
 
-These files are review artifacts only. They are not applied by this task.
+The reviewed manifests are applied in the approved test namespace:
 
 - [test namespace](../config/nfs-csi/test-namespace.yaml)
 - [test StorageClass](../config/nfs-csi/storageclass-nfs-rwx-test.yaml)
@@ -100,7 +100,7 @@ These files are review artifacts only. They are not applied by this task.
 
 The StorageClass uses server `127.0.0.1`, the NFSv4 pseudo-root `/`, `nfsvers=4.0`, `proto=tcp`, and `hard`. The `Retain` reclaim policy plus driver `onDelete: retain` are intended to preserve the export data if the PV is later released. The 1Gi PVC size is only Kubernetes bookkeeping; the NFS CSI driver does not create a filesystem quota. The upstream driver documents `server`, `share`, `onDelete`, UID/GID, and mount options. [v4.13.6 driver parameters](https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/v4.13.6/docs/driver-parameters.md)
 
-The two pods write separate records at the same time and wait to read each other's record. This proves shared visibility and concurrent access from separate pods once the claim binds. It is not a performance, crash-consistency, quota, SAS UID, or production suitability test.
+The two pods wrote separate records at the same time and read each other's record successfully. This confirms shared visibility and concurrent access from separate pods. The PVC is `Bound` to PV `pvc-6b527517-0585-4ed9-bbe2-6f1443137b1a`, with `RWX` access and `Retain` reclaim policy. Both pods are `Running`, `1/1 Ready`, with zero restarts. Each file is owned by UID/GID 1000 and mode 0644. The BusyBox test image was pulled as needed. This is not a performance, crash-consistency, quota, SAS workload identity, pod-recreation persistence, or production suitability test.
 
 ## Execution record and remaining approval gate
 
@@ -211,16 +211,27 @@ sudo -n exportfs -v
 
 This restores the prior `root_squash` export, preserving the backup for review. The export permission change and host test were approved and completed. CSI installation was approved and completed; Kubernetes test resources remain a separate approval gate.
 
-### D. Separate RWX test approval
+### D. RWX Kubernetes test (approved and completed 2026-12-14)
 
-The CSI installation is complete and its pods are healthy. Creating the disposable namespace, StorageClass, PVC/PV, and test pods still needs separate explicit approval. The NFS all-squash mapping and host smoke test are complete. After approval, first server-side dry-run then apply the local manifests:
+The user approved creation of the namespace, StorageClass, PVC/PV, and two test pods, including a possible BusyBox image pull. The first server-side dry-run of all four manifests stopped at the PVC because server-side dry-run does not persist the namespace created earlier in dry-run mode. No resources were created by that attempt. The namespace was then applied separately; subsequent dry-runs for the StorageClass, PVC, and test pods passed. The StorageClass, PVC, and pods were applied, and the RWX cross-read checks passed.
+
+The first dry-run attempt was:
 
 ```bash
 sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/test-namespace.yaml
 sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/storageclass-nfs-rwx-test.yaml
 sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/test-pvc.yaml
-sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/test-pods.yaml
+```
+
+The first two commands passed; the PVC dry-run returned `namespaces "nfs-rwx-test" not found`, so the shell stopped before the first attempt's pod dry-run. No resources were created by server-side dry-run.
+
+The successful execution sequence was:
+
+```bash
 sudo -n /usr/local/bin/k3s kubectl apply -f config/nfs-csi/test-namespace.yaml
+sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/storageclass-nfs-rwx-test.yaml
+sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/test-pvc.yaml
+sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/test-pods.yaml
 sudo -n /usr/local/bin/k3s kubectl apply -f config/nfs-csi/storageclass-nfs-rwx-test.yaml
 sudo -n /usr/local/bin/k3s kubectl apply -f config/nfs-csi/test-pvc.yaml
 sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test wait --for=jsonpath='{.status.phase}'=Bound pvc/nfs-rwx-test --timeout=180s
@@ -228,10 +239,12 @@ sudo -n /usr/local/bin/k3s kubectl apply -f config/nfs-csi/test-pods.yaml
 sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test wait --for=condition=Ready pod/nfs-rwx-a pod/nfs-rwx-b --timeout=180s
 sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test exec nfs-rwx-a -- sh -ec 'test "$(cat /data/from-a)" = from-a; test "$(cat /data/from-b)" = from-b'
 sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test exec nfs-rwx-b -- sh -ec 'test "$(cat /data/from-a)" = from-a; test "$(cat /data/from-b)" = from-b'
+sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test get pvc,pods -o wide
 sudo -n /usr/local/bin/k3s kubectl get pv -o wide
+sudo -n /usr/local/bin/k3s kubectl describe storageclass nfs-rwx-test
 ```
 
-The test creates a namespace, a cluster-scoped StorageClass, one PVC/PV, and two pods. This approval must also explicitly cover image pull of the BusyBox test image. Do not clean up the test claim or data automatically. PV/claim and namespace deletion, and CSI uninstall, are prohibited until a separately reviewed retention/cleanup plan and explicit approval.
+The test created namespace `nfs-rwx-test`, cluster-scoped StorageClass `nfs-rwx-test`, PVC/PV, and two pods. The pod manifest pulled `registry.k8s.io/e2e-test-images/busybox:1.29-4`. The exact dry-run, apply, wait, and exec commands above were run, with namespace creation moved before namespaced dry-runs as described. Do not clean up the test claim or data automatically. PV/claim and namespace deletion, and CSI uninstall, require a separately reviewed retention/cleanup plan and explicit approval.
 
 ## Rollback boundaries
 
@@ -252,7 +265,7 @@ The test creates a namespace, a cluster-scoped StorageClass, one PVC/PV, and two
 
 ## Current gate and next action
 
-The user-selected `all_squash` mapping and approved RDMA correction are applied; clean NFS startup and the host identity-mapping smoke test passed. NFS is manually active, loopback-only on TCP 2049, and disabled at boot. The export is limited to `127.0.0.1`. NFS CSI `v4.13.6` is installed and healthy. The next gate is separate approval to create the test namespace, StorageClass, PVC/PV, and two test pods; do not create them before that approval.
+The user-selected `all_squash` mapping and approved RDMA correction are applied; clean NFS startup and the host identity-mapping smoke test passed. NFS is manually active, loopback-only on TCP 2049, and disabled at boot. The export is limited to `127.0.0.1`. NFS CSI `v4.13.6` is installed and healthy. The approved RWX test claim is Bound, and both test pods successfully read files written by the other. The namespace, StorageClass, PVC/PV, pods, and test data remain in the cluster; do not delete them without separate approval. This test does not yet validate the actual SAS ESI-generated claim/UID or pod-recreation persistence.
 
 ## Upstream references
 

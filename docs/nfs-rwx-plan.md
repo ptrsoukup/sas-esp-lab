@@ -1,6 +1,6 @@
 # NFS RWX storage plan for the SAS ESP lab
 
-Status: NFSv4.0 host configuration and local mount/write smoke test completed under explicit approval on 2026-12-08; the all-squash host identity test completed on 2026-12-14. NFS CSI v4.13.6 was installed and reached Ready on 2026-12-14. Kubernetes RWX validation remains pending separate approval. The user has specified that the WSL kernel must not be changed, and that this is a test-only environment that is neither internet-exposed nor intended to provide services.
+Status: NFSv4.0 host configuration and local mount/write smoke test completed under explicit approval on 2026-12-08; the all-squash host identity test completed on 2026-12-14. NFS CSI v4.13.6 was installed and reached Ready on 2026-12-14. A generic two-pod RWX test completed on 2026-12-14; SAS-specific claim and permission validation remain pending. The user has specified that the WSL kernel must not be changed, and that this is a test-only environment that is neither internet-exposed nor intended to provide services.
 
 ## Decision and scope
 
@@ -20,13 +20,13 @@ NFSv4.0 loopback client behavior from host-networked CSI pods is a hypothesis to
 
 ## Current evidence
 
-- **Confirmed, current 2026-12-14 inventory:** K3s node `espone` is Ready and uses K3s containerd. The cluster has the default `local-path` StorageClass and the installed NFS CSI driver; no PV/PVC or RWX StorageClass exists yet. The initial 2026-12-08 inventory predates CSI installation.
+- **Confirmed, current 2026-12-14 inventory:** K3s node `espone` is Ready and uses K3s containerd. The cluster has the default `local-path` StorageClass, installed NFS CSI, and test StorageClass `nfs-rwx-test`; the test PVC is Bound to an RWX PV. The initial 2026-12-08 inventory predates CSI and RWX test resources.
 - **Confirmed, current state on 2026-12-14:** the NFSv4.0 config and dedicated export are applied; the base NFSd RDMA keys are unset, and the task drop-in omits RDMA. The all-squash export is active. NFSv4.0 host mount/write/read passed. `nfs-server.service` is active/exited, `nfs-mountd` is active/running, `rpc-statd` is inactive/runtime-masked, and NFS remains disabled at boot.
 - **Confirmed, latest 2026-12-14 check:** rpcbind TCP/UDP 111 remains wildcard-bound and unchanged; NFS TCP 2049 listens only on `127.0.0.1`; no listener was observed on 20049. The service/export changes did not alter the user's WSL/network/firewall settings.
 - **Confirmed, from the 2026-12-08 setup and host test:** NFSv3, NFSv4.1, and NFSv4.2 were disabled; `/proc/fs/nfsd/versions` returned `-3 +4 -4.1 -4.2`, and an explicit v4.0 client mount succeeded. The then-observed lack of an RDMA listener did not validate the `rdma=n` setting. On 2026-12-14, startup logged `unable to interpret port name n`; no RDMA listener appeared, but the service was stopped after this configuration error. A corrected RDMA-disabled startup completed without warning; the active RDMA keys are unset and no RDMA listener exists.
 - **Confirmed, from the current K3s inventory:** the target kernel reports `6.18.58.1-microsoft-standard-WSL2`.
 - **External security finding:** CVE-2026-99362 concerns the Linux NFS server's NFSv4.1/4.2 session path. The kernel CVE notice lists fixes across maintained upstream branches; this plan does not assert whether Microsoft's exact WSL build has a backport. The project's mitigation is to disable affected protocol versions and keep the server loopback-only. The latest validation confirmed only NFSv4.0, loopback TCP 2049, and no RDMA port/listener.
-- **Confirmed:** clean server startup, loopback binding, pseudo-root all-squash export, host-side write/read, and NFS CSI v4.13.6 controller/node readiness. **Unverified:** pod-to-loopback reachability, CSI provisioning, multi-pod RWX behavior, SAS workload permissions, and persistence through Kubernetes pods.
+- **Confirmed:** clean server startup, loopback binding, pseudo-root all-squash export, host-side write/read, and NFS CSI v4.13.6 controller/node readiness. **Confirmed:** host-network CSI successfully provisioned the test PVC; two pods concurrently wrote and read each other's files. **Unverified:** SAS workload permissions, ESI-generated claims, and persistence after pod recreation.
 - **User decision:** do not update the WSL kernel; environment is for a non-internet-exposed test and will not provide services.
 
 ## Proposed versions and Kubernetes objects
@@ -209,7 +209,7 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 | Finding | Classification | Impact / mitigation |
 |---|---|---|
 | NFS CSI installation | Confirmed | v4.13.6 controller and node pods are Running. |
-| Kubernetes RWX PVC path | Unverified | Host NFS and CSI installation passed; still needs StorageClass/PVC/two-pod test before ESI. |
+| Generic Kubernetes RWX PVC path | Confirmed for test manifest | Test PVC bound and two pods passed shared-file reads; this does not prove SAS claim/UID behavior or persistence. |
 | Base NFS configuration set `rdma=y`; task override `rdma=n` is parsed as a port name by installed nfs-utils | Confirmed from 2026-12-14 package config and startup log | Unset base RDMA keys, omit the `rdma` key in the task drop-in, and require a clean start plus no RDMA entry/listener. This correction was approved and completed on 2026-12-14; validation is recorded in the NFS CSI stage plan. |
 | Exact WSL kernel CVE backport status is unknown | Unverified | Disable NFSv4.1/4.2 and bind loopback-only for this isolated test; do not present this as a kernel fix or production security posture. |
 | CSI uses host networking and a privileged mount container | Confirmed in pinned upstream manifest | Broadens the cluster component's host access; review pinned manifests and keep the cluster single-user/test-only. |

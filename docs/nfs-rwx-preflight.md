@@ -37,7 +37,7 @@ During the initial read-only preflight, no command invoked `sudo`; blocked syste
 
 At original preflight time, NFS server support was inactive, `/etc/exports` empty, and there was no NFS listener on 2049 or RDMA listener on 20049. The initial task drop-in used `rdma=n`, which logged `unable to interpret port name n` on the installed package. On 2026-12-14 the active base RDMA keys were unset and the task drop-in was replaced without an RDMA key; the corrected start had no `rpc.nfsd` warning, no RDMA port, and only NFSv4.0 enabled. rpcbind remains active/enabled on wildcard IPv4/IPv6 port 111; it was not changed. The user's non-internet-exposed constraint has not been independently tested; wildcard binds alone do not prove internet reachability.
 
-The user approved leaving the pre-existing rpcbind service/socket untouched. The wildcard K3s API and kubelet listeners remain existing state; this workflow did not modify them. The NFS host setup, including the later all-squash UID/GID 1000 smoke test, passed, but no RWX StorageClass or Kubernetes PVC was created. NFS CSI v4.13.6 is now installed and healthy; creating test PVC/pods remains a separate approval gate.
+The user approved leaving the pre-existing rpcbind service/socket untouched. The wildcard K3s API and kubelet listeners remain existing state; this workflow did not modify them. The NFS host setup and all-squash UID/GID 1000 host smoke test passed. NFS CSI v4.13.6 is installed and healthy. The approved test RWX StorageClass/PVC is Bound and two pods passed cross-read checks; SAS-specific claim permissions remain unverified.
 
 ## Approved NFS setup precondition check — 2026-12-08
 
@@ -63,7 +63,7 @@ Validation:
 - `ss -lntup` showed NFS TCP 2049 only on `127.0.0.1`; no listener on 20049 or new NFSv3 mountd ports. Existing wildcard rpcbind 111, K3s API 6443, and kubelet 10250 listeners remain.
 - Mounted `127.0.0.1:/` at `/var/tmp/sas-esp-nfs-client` with `vers=4.0,proto=tcp,hard`. `findmnt` reported `FSTYPE nfs4`, `rw`, `vers=4.0`, `proto=tcp`, `addr=127.0.0.1`. As `alexbashiot`, created/read/removed a disposable file and directory. The mount was unmounted and the now-empty temporary mountpoint removed.
 
-The NFS server/export remain configured. The service was manually active during the 2026-12-08 smoke test and found inactive in the 2026-12-14 preflight. At the end of the host NFS setup on 2026-12-08, no NFS CSI driver or Kubernetes StorageClass/PVC/namespace/pod was installed or created. NFS CSI v4.13.6 was installed later on 2026-12-14; no test StorageClass/PVC/namespace/pod exists. The recorded host success is not proof of Kubernetes RWX.
+The NFS server/export remain configured. The service was manually active during the 2026-12-08 smoke test and found inactive in the 2026-12-14 preflight. At the end of the host NFS setup on 2026-12-08, no NFS CSI driver or Kubernetes StorageClass/PVC/namespace/pod was installed or created. NFS CSI v4.13.6 and test StorageClass/PVC/namespace/pods were installed later on 2026-12-14. The host test recorded above is not itself proof of Kubernetes RWX; the separate two-pod test results are recorded in the NFS CSI stage plan.
 
 ## Approved all-squash change, RDMA correction, and host test — 2026-12-14
 
