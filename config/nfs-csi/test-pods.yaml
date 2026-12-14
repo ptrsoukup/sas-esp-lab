@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-rwx-a
+  namespace: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-nfs-rwx-test
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+  containers:
+    - name: test
+      image: registry.k8s.io/e2e-test-images/busybox:1.29-4
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          printf '%s\n' from-a > /data/from-a
+          i=0
+          while [ ! -s /data/from-b ]; do
+            i=$((i + 1))
+            [ "$i" -lt 120 ] || exit 1
+            sleep 1
+          done
+          test "$(cat /data/from-b)" = from-b
+          sleep 86400
+      volumeMounts:
+        - name: shared
+          mountPath: /data
+  volumes:
+    - name: shared
+      persistentVolumeClaim:
+        claimName: nfs-rwx-test
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-rwx-b
+  namespace: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-nfs-rwx-test
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+  containers:
+    - name: test
+      image: registry.k8s.io/e2e-test-images/busybox:1.29-4
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          printf '%s\n' from-b > /data/from-b
+          i=0
+          while [ ! -s /data/from-a ]; do
+            i=$((i + 1))
+            [ "$i" -lt 120 ] || exit 1
+            sleep 1
+          done
+          test "$(cat /data/from-a)" = from-a
+          sleep 86400
+      volumeMounts:
+        - name: shared
+          mountPath: /data
+  volumes:
+    - name: shared
+      persistentVolumeClaim:
+        claimName: nfs-rwx-test

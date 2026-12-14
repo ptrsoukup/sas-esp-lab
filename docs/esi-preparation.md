@@ -10,7 +10,7 @@ Updated: 2026-12-08. This is a preparation artifact for the user's SAS ESP LTS 2
 | ESI instructions | Confirmed from supplied [`docs/espex.pdf`](espex.pdf), v_076, own-Kubernetes-cluster procedure, especially pp. 29–33 and TLS post-deployment instructions on p. 37. |
 | Kubernetes/ingress | K3s `v1.36.7+k3s1` and Contour `v1.33.8` are installed. The temporary route has been validated from WSL and Windows. |
 | RWO StorageClass | Confirmed in cluster inventory: `local-path` is the only/default StorageClass (`rancher.io/local-path`, reclaim policy `Delete`, `WaitForFirstConsumer`, expansion disabled). It remains a candidate; no PVC binding/mount/persistence test exists. |
-| RWX StorageClass | Unresolved. The in-distro NFSv4.0 server/export is configured and the host mount/write test passed. NFS CSI is not installed; no RWX StorageClass, PVC, or multi-pod test exists. |
+| RWX StorageClass | Unresolved. The in-distro NFSv4.0 server/export and all-squash identity mapping are host-tested. NFS CSI v4.13.6 is installed and healthy, but no RWX StorageClass, PVC, or multi-pod test exists. |
 | ESI FQDN | Unresolved. `espone.test` is a proposal, not an approved ESI hostname. The temporary route hostname is only `contour-test.espone.test`. |
 | TLS certificate/Secret | Not created. ESI guide requires the Contour Secret to contain a certificate matching the deployed FQDN. A lab self-signed certificate is an option described by SAS, but needs hostname selection and separate approval to create/apply. |
 | ESI image and SAS credentials | Not obtained or inspected. Do not copy credentials from the order archive into this repo or chat. The order archive remains ignored by Git. |
@@ -44,7 +44,7 @@ This verifies the StorageClass object and current cluster state, not actual RWO 
 
 The node inventory reports WSL kernel `6.18.58.1-microsoft-standard-WSL2`. Whether Microsoft's exact build contains a backport for CVE-2026-99362 has not been verified. The user has ruled out changing the WSL kernel and specified a test-only environment that is neither internet-exposed nor intended to provide services.
 
-The approved test uses NFSv4.0 only, with NFSv3/v4.1/v4.2 and RDMA disabled, loopback-only binding, a dedicated Linux filesystem export, and manual service startup. The explicit local v4.0 mount and read/write test passed. This is not a kernel fix or a production security recommendation. NFS CSI, pod-to-loopback behavior, SAS workload permissions, and Kubernetes RWX remain unverified. See the [NFS RWX storage plan](nfs-rwx-plan.md) and [preflight/test record](nfs-rwx-preflight.md). References: [Linux CVE announcement](https://lists.openwall.net/linux-cve-announce/2026/11/19/36) and [Red Hat advisory](https://access.redhat.com/security/cve/cve-2026-99362).
+The 2026-12-08 host test used NFSv4.0, with NFSv3/v4.1/v4.2 disabled, loopback-only binding, a dedicated Linux filesystem export, and manual service startup. The local v4.0 mount and read/write test passed. A 2026-12-14 restart exposed a warning from the `rdma=n` setting. The base RDMA keys were then unset and the task drop-in replaced without an RDMA setting; corrected startup had no warning and no RDMA listener. This is not a kernel fix or a production security recommendation. The NFS CSI v4.13.6 controller and node pods are installed and healthy. Pod-to-loopback behavior, SAS workload permissions, and Kubernetes RWX remain unverified. See the [NFS RWX storage plan](nfs-rwx-plan.md), [CSI stage plan](nfs-csi-stage-plan.md), and [preflight/test record](nfs-rwx-preflight.md). References: [Linux CVE announcement](https://lists.openwall.net/linux-cve-announce/2026/11/19/36) and [Red Hat advisory](https://access.redhat.com/security/cve/cve-2026-99362).
 
 ## Reviewed configuration template
 
@@ -82,9 +82,9 @@ The sample helper runs Docker and mounts the work directory at `/workspace`. Thi
 
 The exact own-cluster configuration and command procedures are in the user-supplied v_076 guide. The guide's general host assumptions say RHEL 8; the project accepts Oracle Linux 9.5, but the guide does not establish explicit SAS certification of OL 9.5 under WSL2.
 
-## Next proposed action: NFS CSI review and approval
+## Next proposed action: approve and run the RWX Kubernetes test
 
-The user decided not to change the WSL kernel and specified a test-only environment. The NFSv4.0 loopback server is configured and its host mount/write path is validated; the service is manually active and not enabled at boot. The test did not install NFS CSI or change Kubernetes. Next review the pinned CSI v4.13.6 manifests/images and present the exact CSI install and disposable RWX test resources for separate approval. The test claim must validate two-pod read/write and the actual workload ownership before ESI. See [NFS RWX preflight and host test](nfs-rwx-preflight.md) and [NFS RWX plan](nfs-rwx-plan.md).
+The user decided not to change the WSL kernel and specified a test-only environment. The NFSv4.0 loopback server configuration and host mount/write path were validated on 2026-12-08. On 2026-12-14, a service start logged `rpc.nfsd: unable to interpret port name n` due to `rdma=n`; the approved correction unset the active base RDMA keys and removed RDMA from the task drop-in. NFS then started cleanly, the approved all-squash UID/GID 1000 export was applied, and the host mount/write/read smoke test passed. The pinned CSI review, installation record, and disposable RWX test manifests are in [the NFS CSI stage plan](nfs-csi-stage-plan.md). NFS CSI v4.13.6 is installed and healthy; creating the test namespace, StorageClass, PVC, and two test pods remains a separate approval gate. The test claim must validate two-pod read/write and actual SAS workload ownership before ESI. See [NFS RWX preflight and host test](nfs-rwx-preflight.md) and [NFS RWX plan](nfs-rwx-plan.md).
 
 ## Commands run during this preparation
 

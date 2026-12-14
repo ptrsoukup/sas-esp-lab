@@ -8,7 +8,7 @@ Updated: 2026-12-07. This document contains the Stage 3 host-preparation plan an
 - **Node name:** `espone`.
 - **ESI hostname:** ESI v_076 asks for an FQDN. Proposed local test name is `espone.test`; it is a proposal, not a confirmed DNS name. The TLS certificate must include this exact name in its SAN. A Windows hosts mapping is not created by this project and should only be considered after the WSL ingress endpoint is validated. WSL NAT addresses can change.
 - **Ingress:** Contour. Candidate release `1.33.7` is listed as tested with Kubernetes 1.34. Recheck the Contour compatibility matrix and SAS minimum immediately before installation. Disable K3s Traefik and retain K3s ServiceLB for the Envoy LoadBalancer service. [Contour compatibility matrix](https://projectcontour.io/resources/compatibility-matrix/), [K3s packaged components](https://docs.k3s.io/installation/packaged-components), [K3s networking](https://docs.k3s.io/networking/networking-services)
-- **Storage:** K3s `local-path` is the RWO candidate. RWX remains a gate: an in-distro NFS server and NFS CSI must be separately deployed and tested with simultaneous pod mounts before ESI.
+- **Storage:** K3s `local-path` is the RWO candidate. The in-distro NFSv4.0 server/export is host-tested and NFS CSI v4.13.6 is installed and healthy. RWX remains a gate until a StorageClass/PVC and simultaneous pod mounts are tested before ESI.
 
 ## Current issue disposition
 
@@ -54,7 +54,7 @@ Purpose: satisfy the Docker Engine dependency documented by ESI v_076. Expected 
 ### Deferred until the relevant stage
 
 - K3s was installed under separate user approval. The exact command, SELinux warning handling and validation are recorded in `docs/k3s-installation.md`.
-- Contour/Envoy installation is complete; test route and external reachability remain pending. NFS CSI deployment, NFS exports/service enablement, PVC creation, and Windows hosts mapping require their own stage review and approval.
+- Contour/Envoy installation and the temporary test route are complete; WSL/Windows route reachability passed. NFS CSI deployment and NFS export/service configuration are complete. RWX PVC testing and Windows hosts mapping require their own stage review and approval.
 - Do not disable swap unless the actual K3s kubelet configuration/logs show that it is required. If it is required, submit a separate reversible plan after checking how WSL provisions the swap file.
 - Do not install `yq` until its upstream source, pinned version and checksum are recorded. Obtain SAS Mirror Manager using SAS's matching instructions.
 

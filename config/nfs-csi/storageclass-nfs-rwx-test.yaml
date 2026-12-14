@@ -1,0 +1,19 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-nfs-rwx-test
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: 127.0.0.1
+  share: /
+  onDelete: retain
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+mountOptions:
+  - nfsvers=4.0
+  - proto=tcp
+  - hard

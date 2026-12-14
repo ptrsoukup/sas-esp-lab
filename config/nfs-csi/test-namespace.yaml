@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-nfs-rwx-test

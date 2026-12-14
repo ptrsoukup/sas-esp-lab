@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-rwx-test
+  namespace: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-nfs-rwx-test
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-rwx-test
+  resources:
+    requests:
+      # NFS CSI does not enforce this as a filesystem quota.
+      storage: 1Gi
