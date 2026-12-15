@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: local-path-rwo-test
+  namespace: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-local-path-rwo-test
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: local-path-rwo-test
+  namespace: nfs-rwx-test
+  labels:
+    app.kubernetes.io/part-of: sas-esp-lab
+    app.kubernetes.io/component: temporary-local-path-rwo-test
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: registry.k8s.io/e2e-test-images/busybox:1.29-4
+      # Reuse the image from the completed RWX smoke test; do not contact a registry.
+      imagePullPolicy: Never
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          printf '%s\n' local-path-rwo-ok > /data/rwo-check.txt
+          test "$(cat /data/rwo-check.txt)" = local-path-rwo-ok
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: local-path-rwo-test

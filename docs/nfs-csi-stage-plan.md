@@ -267,6 +267,20 @@ The test created namespace `nfs-rwx-test`, cluster-scoped StorageClass `nfs-rwx-
 
 The user-selected `all_squash` mapping and approved RDMA correction are applied; clean NFS startup and the host identity-mapping smoke test passed. NFS is manually active, loopback-only on TCP 2049, and disabled at boot. The export is limited to `127.0.0.1`. NFS CSI `v4.13.6` is installed and healthy. The approved RWX test claim is Bound, and both test pods successfully read files written by the other. The namespace, StorageClass, PVC/PV, pods, and test data remain in the cluster; do not delete them without separate approval. This test does not yet validate the actual SAS ESI-generated claim/UID or pod-recreation persistence.
 
+### E. RWO smoke test (approved and completed 2026-12-14)
+
+The user approved the basic RWO test manifest `config/nfs-csi/rwo-test.yaml`. An initial attempt from the restricted sandbox stopped before `kubectl` because its `sudo` binary had invalid root ownership/mode. The same approved command sequence then ran successfully in the authorized host execution environment:
+
+```bash
+sudo -n /usr/local/bin/k3s kubectl apply --dry-run=server -f config/nfs-csi/rwo-test.yaml
+sudo -n /usr/local/bin/k3s kubectl apply -f config/nfs-csi/rwo-test.yaml
+sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test wait --for=jsonpath='{.status.phase}'=Bound pvc/local-path-rwo-test --timeout=120s
+sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test wait --for=jsonpath='{.status.phase}'=Succeeded pod/local-path-rwo-test --timeout=120s
+sudo -n /usr/local/bin/k3s kubectl -n nfs-rwx-test get pvc,pod -o wide
+```
+
+Results: server-side dry-run and apply both succeeded. PVC `local-path-rwo-test` is `Bound` to PV `pvc-ed3bf997-bccc-4d9d-87e7-3b3ea913d3b5`, with `1Gi`, `RWO`, and StorageClass `local-path`. Pod `local-path-rwo-test` reached `Completed` with zero restarts; its command wrote `/data/rwo-check.txt` and read back the expected value. The pod manifest uses the BusyBox image already pulled for the RWX test and `imagePullPolicy: Never`, so this test did not contact an image registry. The PVC/PV and completed pod remain in the namespace; the local-path StorageClass has reclaim policy `Delete`, so do not delete the claim without a separate approved cleanup plan.
+
 ## Upstream references
 
 - [v4.13.6 install instructions](https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/v4.13.6/docs/install-csi-driver-v4.13.6.md)

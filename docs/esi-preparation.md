@@ -1,6 +1,6 @@
 # SAS ESP ESI preparation
 
-Updated: 2026-12-08. This is a preparation artifact for the user's SAS ESP LTS 2026.09 order `0BZQNW`, using the supplied ESI guide v_076. It does not initialize or run ESI, download SAS images, apply cluster resources, create a TLS Secret, or install tools.
+Updated: 2026-12-15. This preparation record covers the user's SAS ESP LTS 2026.09 order `0BZQNW`, using the supplied ESI guide v_076. ESI configuration initialization succeeded; SAS workload images have not yet been downloaded or imported into K3s, and no ESP deployment resources have been applied.
 
 ## Confirmed decisions and remaining inputs
 
@@ -9,12 +9,12 @@ Updated: 2026-12-08. This is a preparation artifact for the user's SAS ESP LTS 2
 | Product/order | Confirmed: ESP Standalone, LTS `2026.09`, order `0BZQNW`; the order archive identifies R/P release `20261204.1796421930386`. |
 | ESI instructions | Confirmed from supplied [`docs/espex.pdf`](espex.pdf), v_076, own-Kubernetes-cluster procedure, especially pp. 29–33 and TLS post-deployment instructions on p. 37. |
 | Kubernetes/ingress | K3s `v1.36.7+k3s1` and Contour `v1.33.8` are installed. The temporary route has been validated from WSL and Windows. |
-| RWO StorageClass | Confirmed in cluster inventory: `local-path` is the only/default StorageClass (`rancher.io/local-path`, reclaim policy `Delete`, `WaitForFirstConsumer`, expansion disabled). It remains a candidate; no PVC binding/mount/persistence test exists. |
-| RWX StorageClass | Unresolved. The in-distro NFSv4.0 server/export and all-squash identity mapping are host-tested. NFS CSI v4.13.6 is installed and healthy; a test RWX StorageClass/PVC bound and two pods passed cross-read validation. The SAS ESI claim and permissions remain unverified. |
-| ESI FQDN | Unresolved. `espone.test` is a proposal, not an approved ESI hostname. The temporary route hostname is only `contour-test.espone.test`. |
+| RWO StorageClass | Basic test passed: PVC `local-path-rwo-test` bound to `local-path`; test pod completed a mounted write/read. PV/PVC remain present. |
+| RWX StorageClass | Generic RWX test passed: test PVC bound and two pods passed cross-read validation. SAS ESI claim and workload permissions remain unverified. |
+| ESI FQDN | The private scaffold contains `espone.test`, but the user has not restated the selected value in the conversation. Confirm it matches the intended FQDN before `workflow run`. Name resolution and SAS-hostname TLS validation remain pending; the temporary route hostname is `contour-test.espone.test`. |
 | TLS certificate/Secret | Not created. ESI guide requires the Contour Secret to contain a certificate matching the deployed FQDN. A lab self-signed certificate is an option described by SAS, but needs hostname selection and separate approval to create/apply. |
-| ESI image and SAS credentials | Not obtained or inspected. Do not copy credentials from the order archive into this repo or chat. The order archive remains ignored by Git. |
-| `yq` / SAS Mirror Manager | Availability needs a fresh target check. The earlier preflight found both absent; that preflight predates K3s and Contour installation. |
+| ESI image and SAS credentials | The x64 ESI image tag is `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standalone-installer:1.28.1-20261209.1796829795668`. It was pulled on a SAS-internal PC, transferred to the ignored `config/mirrormgr/` directory, and loaded into the local Docker image store on 2026-12-15. The transferred OCI archive SHA-256 is `270057fae781a63fca8df1483d3884fa77ae93826174458bd3a90a2e6fb4082e`; Docker reports image digest `sha256:9f27e45b7f612d18a83998949d583e533720093f0136937f00c1fad36e1067b4`. The user reports both credentials pairs are in the private config; ESI initialization later succeeded. Values have not been read back. Do not copy credentials into chat or source control. |
+| `yq` / SAS Mirror Manager | `mirrormgr` v0.41.0 is present under ignored `config/mirrormgr/`; `yq` remains absent in the workspace shell. WSL DNS cannot resolve the SAS entitlement hosts. Details: [`sas-mirror-manager-preparation.md`](sas-mirror-manager-preparation.md). |
 
 ## Approved read-only cluster inventory — 2026-12-08
 
@@ -40,6 +40,21 @@ Results:
 
 This verifies the StorageClass object and current cluster state, not actual RWO persistence or NFS/RWX functionality. No Kubernetes resources were changed by the inventory.
 
+## Read-only ESI preflight — 2026-12-15
+
+The user approved a read-only preflight before ESI initialization. From the live target environment, `sudo -n /usr/local/bin/k3s kubectl get nodes -o wide` showed node `espone` Ready on K3s `v1.36.7+k3s1`; `sudo -n /usr/local/bin/k3s kubectl get storageclass -o wide` showed `local-path` (default RWO candidate) and `nfs-rwx-test` (NFS CSI RWX test class). No Kubernetes objects were changed.
+
+Network check for the current SAS Orders API endpoint:
+
+```bash
+getent ahosts api.apiproxy.sas.com
+curl --silent --show-error --output /dev/null \
+  --write-out 'http_status=%{http_code}\nremote_ip=%{remote_ip}\ntls_verify_result=%{ssl_verify_result}\n' \
+  --connect-timeout 8 --max-time 15 https://api.apiproxy.sas.com/mysas/
+```
+
+The restricted command sandbox could not resolve the hostname. Repeating the same read-only commands in the live target context succeeded: DNS resolved `api.apiproxy.sas.com` to `20.241.185.11`; HTTPS connected to that address with TLS verification result `0` and returned HTTP `401` on the unauthenticated base-path request. The `401` is expected without API credentials; this confirms DNS and TLS reachability, not that the configured Client ID/Secret or order authorization are valid. No credentials were sent and no network settings were changed. SAS currently documents the API base URL as `https://api.apiproxy.sas.com/mysas` and notes the old `api.sas.com` route's authentication transition.
+
 ## NFS security constraints
 
 The node inventory reports WSL kernel `6.18.58.1-microsoft-standard-WSL2`. Whether Microsoft's exact build contains a backport for CVE-2026-99362 has not been verified. The user has ruled out changing the WSL kernel and specified a test-only environment that is neither internet-exposed nor intended to provide services.
@@ -62,38 +77,85 @@ The ESI-specific inputs from that example are:
 
 The v_076 guide allows cadence `lts` with version `2026.09`; those values are populated in the example. It also specifies `providerName: byoc`, and maps the ESI work directory to `/workspace` in the container. No `tlsMode` is added: the guide's `tlsMode` example applies to Microsoft Azure, not this BYOC configuration.
 
+## Why ESI credentials remain relevant when images are transferred
+
+The ESI image already transferred into this lab is only the installer. SAS workload images are separate. The supplied v_076 BYOC configuration example contains both `order.credentials.clientId/clientSecret` and `credentials.containerRegistries.cr.sas.com.username/password`.
+
+- The Orders API client ID and secret are ESI configuration inputs used when initializing the order configuration against SAS services. Downloading an image on another PC does not provide these values or replace that ESI initialization step.
+- The SAS Container Registry username and password authenticate pulls from `cr.sas.com`. They are not needed to load the already-transferred ESI installer tar. They remain relevant if ESI or K3s must pull any workload image from SAS. If all workload images are acquired elsewhere, they still must be made available to K3s containerd or to a configured mirror by a documented method; Docker's image store is separate from K3s's containerd store.
+- The v_076 guide's BYOC example does not document omitting either credential pair. The user reports both pairs are now entered in the protected local configuration. Do not put their values in Git or chat.
+
+### Obtain the SAS Viya Orders API client credentials
+
+The ESI guide points to the SAS Viya Orders API authentication instructions. Sign in to the [SAS Developer Portal](https://developer.sas.com/rest-apis/mysas/docs/getting-started/authentication) with the SAS Profile that has access to the order, select **+ New APP**, enter an application name and description, and create it. The portal presents one Client ID and two Client Secret values; save them in an approved password manager at creation time because the portal does not show the secret values again. Put the Client ID and one of its secrets into `order.credentials.clientId` and `order.credentials.clientSecret` in the private ESI YAML. Do not put them in chat or tracked files. See also the [SAS Viya Orders API overview](https://developer.sas.com/rest-apis/mysas/docs/overview).
+
 ## Safe work-directory and secret handling
 
-SAS says the ESI work directory contains credentials and encryption keys. Create it outside this repository, under the Linux filesystem, with restrictive permissions (the guide uses `umask 0077`). Keep the order license, copied kubeconfig, populated ESI YAML, ESI logs, and generated image manifest in that directory. Do not stage or commit any of them.
+SAS says the ESI work directory contains credentials and encryption keys. Following the user's project-local workspace preference, use `config/esp/private/` under the Linux filesystem; this directory is Git-ignored and currently mode 0700. The order license was extracted from the supplied order ZIP to `config/esp/private/order/license.jwt` with mode 0600. The initialized v_076 configuration is at `config/esp/private/sas-esp-esi.yaml` with mode 0600. It contains the staged FQDN `espone.test`, tested storage class candidates `local-path` and `nfs-rwx-test`, Contour, namespace `esp-lab`, the selected cadence and order. Confirm the FQDN value before `workflow run`. The user reports all four API/registry credential values are entered; they have not been read back. After explicit approval, kubeconfig was copied to `config/esp/private/kubeconfig.yaml`, owned by `alexbashiot:alexbashiot` with mode 0600; it grants cluster administration. Keep all private files in this ignored directory; do not stage or commit them.
 
-The sample helper runs Docker and mounts the work directory at `/workspace`. This account's Docker socket requires sudo, while the helper computes its container UID/GID from the invoking account. Before creating a helper or executing it, choose and review a root-mediated invocation that preserves access to the private work directory and does not print credentials. Do not add the account to the `docker` group as a shortcut; Docker daemon access is effectively root-equivalent.
+## Generated workload image manifest
 
-## Stage gates before ESI initialization
+The ESI-generated `config/esp/private/deploy/sas-esp-esi-images.yaml` is mode 0600 and lists these nine source images. No workload images have been pulled or imported into K3s yet.
 
-1. **Read-only cluster inventory:** confirm the current node, StorageClasses, namespaces, existing PVCs, Contour and test route. Do not assume a StorageClass name from old notes.
-2. **RWO validation:** test a disposable RWO claim against the actual candidate and confirm binding, pod mount, write, and persistence. Retain the successful PVC or remove it only after a separately reviewed cleanup plan.
-3. **RWX implementation and test:** validate the NFS server and NFS CSI path, then prove two separate pods can mount and concurrently read/write the same claim. This is still a blocking storage gate for ESI.
-4. **Ingress inputs:** confirm the ESI FQDN and Windows resolution approach. Generate/store the matching certificate and create its TLS Secret only under separate approval. The SAS guide places the certificate-secret creation in post-deployment tasks for this topology; validate the intended sequence against the selected ESI build before exposing the deployment.
-5. **Tool inventory:** verify `docker`, K3s kubectl access, `yq` (Mike Farah implementation), and `mirrormgr`. Pin/verify a `yq` release and checksum before any installation. The v_076 guide lists these tools and SAS Mirror Manager as requirements.
-6. **ESI image resolution:** SAS's guide uses `mirrormgr list remote docker tags --latest --deployment-data "$SAS_ORDER_CERTS_ZIP"` to discover the order's standalone-installer image and `mirrormgr list remote docker login ...` to obtain registry credentials. This has not been run: it needs the private order certificates ZIP and SAS network access. Do not expose command output containing credentials.
-7. **ESI image pull:** `docker login` and `docker pull` download/authenticate the SAS installer image. Both require separate explicit approval. Confirm free space first; earlier discovery showed 62 GiB available on Windows C: at that time, but the exact SAS image and total workload image size are not known.
-8. **Configuration initialization:** `sas-esp-esi.sh configuration initialize` contacts SAS APIs and writes derived configuration and an image manifest into the private work directory. It is not a dry run and has not been run. Review its network calls, output paths, and secrets handling, then obtain explicit approval.
-9. **Deployment:** `sas-esp-esi.sh workflow run` creates/modifies Kubernetes resources and may download workload images. This is a separate approval gate after storage, TLS inputs, image manifest, and final configuration review.
+| Component | Image |
+|---|---|
+| ESP Computational Operator | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-esp-operator:10.756.10-20261127.1795795999974` |
+| ESP Server | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-server-app:10.778.37-20261203.1796259043565` |
+| ESP Stream Manager | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-manager-app:7.78.98-20261210.1796896132598` |
+| ESP Stream Meter | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-metering-app:10.778.42-20261210.1796893963636` |
+| ESP Studio | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-studio-app:7.78.102-20261210.1796896276352` |
+| Keycloak | `quay.io/keycloak/keycloak:26.8.2` |
+| Keycloak Theme | `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-iot-keycloak-theme:1.3.15-20261201.1796136095097` |
+| OAuth2 Proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| Postgres database | `docker.io/library/postgres:16.16-alpine3.24` |
+
+The manifest has no `mirror` entries. The target uses K3s containerd for Kubernetes images, separate from the Docker Engine that holds ESI. Before deployment, verify the workloads' image pull policies and decide how to make these exact image references available in the K3s `k8s.io` image store; importing into Docker alone is insufficient.
+
+The SAS v_076 helper runs Docker and mounts the work directory at `/workspace`. For this host, Docker commands need `sudo -n`; the container should still run as the invoking user's UID/GID so it can access the private work directory. Do not add the account to the `docker` group as a shortcut; Docker daemon access is effectively root-equivalent. The approved direct invocation used for ESI configuration initialization was:
+
+```bash
+ESI_IMAGE='cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standalone-installer:1.28.1-20261209.1796829795668'
+ESI_WORK_DIR='/home/alexbashiot/work/sas-esp-lab/config/esp/private'
+
+sudo -n docker run --interactive --rm --tty \
+  --env HOME=/workspace \
+  --volume "${ESI_WORK_DIR}:/workspace" \
+  --user "$(id -u):$(id -g)" \
+  "${ESI_IMAGE}" configuration initialize
+```
+
+The user ran this command successfully on 2026-12-15. ESI reported `successfully initialized application configuration file`, read `/workspace/sas-esp-esi.yaml`, and generated `deploy/sas-esp-esi-images.yaml`. Credentials are read from the protected YAML, not command-line arguments. The command does not deploy ESP resources to Kubernetes.
+
+## Remaining gates before ESI deployment
+
+1. **Read-only cluster inventory:** the 2026-12-14 inventory and later checks recorded in the NFS plans confirm the node, StorageClasses, test namespace/claims, NFS CSI, Contour, and test route. Repeat a minimal read-only inventory before `workflow run`; do not assume the state has remained unchanged.
+2. **RWO validation:** basic `local-path` PVC bind and mounted write/read passed. The test PVC/PV remain present. Pod-recreation persistence and behavior for SAS's actual PostgreSQL claim remain unverified.
+3. **RWX implementation and test:** the loopback NFS server, NFS CSI path, `nfs-rwx-test` PVC, and two-pod cross-read passed. The test resources/data remain present. SAS workload UID/permissions, ESI claim compatibility, and pod-recreation persistence remain unverified.
+4. **Ingress inputs:** FQDN `espone.test` is selected; validate the name-resolution approach. Generate/store the matching certificate and create its TLS Secret only under separate approval. The SAS guide places the certificate-secret creation in post-deployment tasks for this topology; validate the intended sequence against the selected ESI build before exposing the deployment.
+5. **Tool inventory:** verify `docker`, K3s kubectl access, `yq` (Mike Farah implementation), and `mirrormgr`. Mirror Manager v0.41.0 is available; `yq` remains outstanding. The v_076 guide lists these tools as requirements.
+6. **ESI image resolution and transfer:** completed. The selected ESI image was pulled/exported on the SAS-internal PC, transferred into the Git-ignored project folder, and loaded into Docker after approval. Its archive SHA-256 and Docker image digest are recorded above. ESI workload images are separate and must be planned for K3s containerd after ESI generates its image manifest.
+7. **Configuration initialization:** completed successfully on 2026-12-15 after earlier 401/502 API responses. ESI wrote initialized configuration and `deploy/sas-esp-esi-images.yaml` into the protected work directory.
+8. **Workload image availability:** pending. The generated manifest lists nine images. Acquire them on the SAS-connected PC, transfer them to the Linux WSL project, and import the exact image references into K3s containerd. Verify image pull policy and expected references before proceeding.
+9. **Deployment:** `workflow run` creates/modifies Kubernetes resources and may download workload images. It remains a separate approval gate after reviewing the initialized config, image availability, storage inputs, and ingress/TLS sequence.
 
 The exact own-cluster configuration and command procedures are in the user-supplied v_076 guide. The guide's general host assumptions say RHEL 8; the project accepts Oracle Linux 9.5, but the guide does not establish explicit SAS certification of OL 9.5 under WSL2.
 
-## Next proposed action: approve and run the RWX Kubernetes test
+## Next proposed action: acquire and stage workload images
 
-The user decided not to change the WSL kernel and specified a test-only environment. The NFSv4.0 loopback server configuration and host mount/write path were validated on 2026-12-08. On 2026-12-14, a service start logged `rpc.nfsd: unable to interpret port name n` due to `rdma=n`; the approved correction unset the active base RDMA keys and removed RDMA from the task drop-in. NFS then started cleanly, the approved all-squash UID/GID 1000 export was applied, and the host mount/write/read smoke test passed. The pinned CSI review, installation record, and disposable RWX test manifests are in [the NFS CSI stage plan](nfs-csi-stage-plan.md). NFS CSI v4.13.6 is installed and healthy; the test namespace, StorageClass, PVC, and two pods are now present and passed cross-read validation. The test claim must validate two-pod read/write and actual SAS workload ownership before ESI. See [NFS RWX preflight and host test](nfs-rwx-preflight.md) and [NFS RWX plan](nfs-rwx-plan.md).
+Read-only cluster and Orders API DNS/TLS preflight passed. After earlier 401 and 502 responses, the user ran `configuration initialize` successfully at 2026-12-15 19:50:59. ESI emitted `successfully initialized application configuration file` and identified `/workspace/sas-esp-esi.yaml` as its config. The private config is initialized. The generated `deploy/sas-esp-esi-images.yaml` is mode 0600, 1120 bytes, and lists nine workload images (six from `cr.sas.com`, two from `quay.io`, one from `docker.io`); it contains no mirror URIs. No workload images have been transferred/imported into K3s yet. The namespace is `esp-lab`; the staged FQDN is `espone.test`. `yq` is still absent. `workflow run` has not been executed.
 
 ## Commands run during this preparation
 
-Read-only repository/documentation commands run: `cat AGENTS.md`; `rg -n ... docs README.md config scripts`; `rg --files docs config scripts`; `sed` on `docs/stage3-installation-plan.md`, `docs/stage2-preparation.md`, `docs/order-data-review.md`, `docs/installation-plan.md`, and `docs/compatibility-assessment.md`; `find config/esp -maxdepth 2 -type f -print`; `pdftotext -layout docs/espex.pdf /tmp/espex-extract.txt`; `rg`/`sed` over `/tmp/espex-extract.txt`; and `git status --short`. The approved cluster and NFS target commands are recorded in the corresponding sections of [NFS preflight/test](nfs-rwx-preflight.md) and [NFS plan](nfs-rwx-plan.md). Read-only web research checked the official Linux CVE announcement, Red Hat advisory, Microsoft WSL kernel release notes, Oracle Linux NFS documentation, and NFS CSI upstream documentation. The approved NFS setup changed only the documented distro-local NFS files, export directory and temporary runtime service mask. No package installation, image download, credential read, TLS/secret creation, Kubernetes change, or ESI command was performed.
+On 2026-12-15, read-only preparation checks used targeted `rg` across ESI/architecture docs, `find config/esp ...`, `unzip -Z1 docs/SASViyaV4_0BZQNW_lts_2026.09_20261204.1796421930386_multipleAssets_1796567381009.zip | rg -i 'licen|jwt'` and `unzip -Z1 config/mirrormgr/private/SASViyaV4_0BZQNW_certs.zip | rg -i 'licen|jwt'` (filenames only; no credential contents read), `stat -c ... /etc/rancher/k3s/k3s.yaml`, and `test -r /etc/rancher/k3s/k3s.yaml` (not readable by the current user). The license was copied without displaying its contents using `unzip -p docs/SASViyaV4_0BZQNW_lts_2026.09_20261204.1796421930386_multipleAssets_1796567381009.zip SASViyaV4_0BZQNW_lts_2026.09_license_1796567372201.jwt > config/esp/private/order/license.jwt`; `umask 077`, `mkdir -p`, `chmod 700`, and `chmod 600` created the private workspace and protected the license/config. With explicit user approval, `sudo -n install -o alexbashiot -g alexbashiot -m 600 /etc/rancher/k3s/k3s.yaml config/esp/private/kubeconfig.yaml` copied the kubeconfig; `stat -c '%a %U:%G %s %n' config/esp/private/kubeconfig.yaml` verified mode/owner/size without reading content. `git check-ignore -v` confirmed the private path is ignored; `git diff --check -- .gitignore docs/esi-preparation.md` passed. On the follow-up, `sed -n` reviewed only nonsecret ESI preparation documentation; the user reported entering Orders API credentials. The credential file was not read. Official SAS Developer Portal authentication and Orders API overview pages were consulted for the app-registration steps. By user choice, `deployment.namespace` and `infrastructure.resourcePrefix` were set to `esp-lab`. The approved read-only preflight ran `getent ahosts api.apiproxy.sas.com`, the anonymous `curl` request above, `sudo -n /usr/local/bin/k3s kubectl get nodes -o wide`, and `sudo -n /usr/local/bin/k3s kubectl get storageclass -o wide`. DNS/HTTPS succeeded outside the restricted sandbox; cluster state matched expected candidates. `id -u` and `id -g` returned `1000` for the Docker invocation template. No ESI command/workflow was run. Prior image archive checks and the approved `sudo -n docker image load`/`docker image ls --digests` commands are recorded earlier in this file. Earlier approved cluster and NFS commands remain recorded in [NFS preflight/test](nfs-csi-stage-plan.md) and [NFS plan](nfs-rwx-plan.md).
+On 2026-12-15, read-only preparation checks used targeted `rg` across ESI/architecture docs, `find config/esp ...`, `unzip -Z1 docs/SASViyaV4_0BZQNW_lts_2026.09_20261204.1796421930386_multipleAssets_1796567381009.zip | rg -i 'licen|jwt'` and `unzip -Z1 config/mirrormgr/private/SASViyaV4_0BZQNW_certs.zip | rg -i 'licen|jwt'` (filenames only; no credential contents read), `stat -c ... /etc/rancher/k3s/k3s.yaml`, and `test -r /etc/rancher/k3s/k3s.yaml` (not readable by the current user). The license was copied without displaying its contents using `unzip -p docs/SASViyaV4_0BZQNW_lts_2026.09_20261204.1796421930386_multipleAssets_1796567381009.zip SASViyaV4_0BZQNW_lts_2026.09_license_1796567372201.jwt > config/esp/private/order/license.jwt`; `umask 077`, `mkdir -p`, `chmod 700`, and `chmod 600` created the private workspace and protected the license/config. With explicit user approval, `sudo -n install -o alexbashiot -g alexbashiot -m 600 /etc/rancher/k3s/k3s.yaml config/esp/private/kubeconfig.yaml` copied the kubeconfig; `stat -c '%a %U:%G %s %n' config/esp/private/kubeconfig.yaml` verified mode/owner/size without reading content. `git check-ignore -v` confirmed the private path is ignored; `git diff --check -- .gitignore docs/esi-preparation.md` passed. On the follow-up, `sed -n` reviewed only nonsecret ESI preparation documentation; the user reported entering Orders API credentials. The credential file was not read. Official SAS Developer Portal authentication and Orders API overview pages were consulted for the app-registration steps. By user choice, `deployment.namespace` and `infrastructure.resourcePrefix` were set to `esp-lab`. The approved read-only preflight ran `getent ahosts api.apiproxy.sas.com`, the anonymous `curl` request above, `sudo -n /usr/local/bin/k3s kubectl get nodes -o wide`, and `sudo -n /usr/local/bin/k3s kubectl get storageclass -o wide`. DNS/HTTPS succeeded outside the restricted sandbox; cluster state matched expected candidates. `id -u` and `id -g` returned `1000` for the Docker invocation template. First-initialization approval covered `cp -p config/esp/private/sas-esp-esi.yaml config/esp/private/sas-esp-esi.yaml.pre-init` and a Docker invocation. Before the retry, `test ! -e config/esp/private/sas-esp-esi.yaml.pre-retry-20261215` and `cp -p config/esp/private/sas-esp-esi.yaml config/esp/private/sas-esp-esi.yaml.pre-retry-20261215` preserved the then-current YAML. The first corrected run failed with `401 Unauthorized` at the Orders API deployment-assets request. The user then explicitly requested a second test with the current configuration; `sudo -n docker run --rm --env HOME=/workspace --volume /home/alexbashiot/work/sas-esp-lab/config/esp/private:/workspace --user 1000:1000 cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standalone-installer:1.28.1-20261209.1796829795668 configuration initialize` returned the same 401. Read-only inspection used `find config/esp/private -maxdepth 3 -type f -printf '%P %m %s bytes\n' | sort`, `test -e`, `cmp -s` (YAML matches the pre-retry snapshot), and `git diff --check`. It showed a mode-0400 `secret.aes256.key`, no generated image manifest, and unchanged YAML; no credential values were printed/read. `workflow run` was not executed. Earlier approved cluster and NFS commands remain recorded in [NFS preflight/test](nfs-csi-stage-plan.md) and [NFS plan](nfs-rwx-plan.md).
+
+Latest user-requested retry on 2026-12-15 used `test ! -e config/esp/private/sas-esp-esi.yaml.pre-retry2-20261215`, `cp -p config/esp/private/sas-esp-esi.yaml config/esp/private/sas-esp-esi.yaml.pre-retry2-20261215`, then `sudo -n docker run --rm --env HOME=/workspace --volume /home/alexbashiot/work/sas-esp-lab/config/esp/private:/workspace --user 1000:1000 cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standalone-installer:1.28.1-20261209.1796829795668 configuration initialize`. This ESI initialization attempt (not a direct API call) returned HTTP 502 Bad Gateway from the Orders API deployment-assets request. Read-only follow-up used `cmp -s` to verify the YAML matches its pre-run snapshot and listed private filenames/modes only; the manifest is still absent. Credentials were not read or printed, and `workflow run` was not executed.
 
 ## References
 
 - SAS ESP ESI v_076, supplied locally as [`docs/espex.pdf`](espex.pdf), own-Kubernetes-cluster procedure and post-deployment TLS task.
 - [SAS ESP Kubernetes/ESI guide v_076](https://documentation.sas.com/doc/en/espcdc/v_076/espex/n1h32i4ez0kadvn1rwbuiaclx2q4.htm#p0ne7aaxz22vcin1q5wbry9v5kky)
+- [SAS Viya Orders API overview](https://developer.sas.com/rest-apis/mysas/docs/overview) and [authentication/client credentials](https://developer.sas.com/rest-apis/mysas/docs/getting-started/authentication). The current API base is `https://api.apiproxy.sas.com/mysas`.
 - [SAS Viya Install Center](https://support.sas.com/en/documentation/install-center/viya.html) (SAS directs users to the order-specific guide for Mirror Manager download/usage).
 - [Mike Farah yq official releases](https://github.com/mikefarah/yq/releases) and [installation instructions](https://github.com/mikefarah/yq#install).
 - [CVE-2026-99362 Linux kernel announcement](https://lists.openwall.net/linux-cve-announce/2026/11/19/36), [Red Hat mitigation details](https://access.redhat.com/security/cve/cve-2026-99362), and [Microsoft WSL kernel releases](https://github.com/microsoft/WSL2-Linux-Kernel/releases).

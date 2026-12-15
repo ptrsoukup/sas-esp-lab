@@ -1,6 +1,6 @@
 # Installation plan
 
-Status: Stage 3 installation plan prepared; approved Oracle Linux preparation sets A and B have been applied. User-approved target product: SAS Event Stream Processing LTS 2026.09. The supplied ESI guide v_076 has been reviewed from `docs/espex.pdf`.
+Status: Host, K3s, Contour, NFS/CSI, and basic RWO/RWX storage tests are complete. The x64 ESI installer is loaded into Docker, and ESI `configuration initialize` generated the nine-image workload manifest. Workload image acquisition/transfer/import and ESI `workflow run` remain. Target: SAS ESP LTS 2026.09.
 
 ## Stage 0 — Resolve release and sizing
 
@@ -53,19 +53,19 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 5 — Storage validation
 
 1. ESI v_076 requires an existing RWO StorageClass for PostgreSQL and an RWX StorageClass for ESP project storage. The own-cluster guide does not state PVC capacities.
-2. The approved 2026-12-08 read-only cluster inventory found only the default `local-path` StorageClass and no PVs/PVCs. `local-path` is an RWO candidate, not yet validated with an ESI-like claim. See [ESI preparation and inventory](esi-preparation.md).
-3. Configure/test RWO storage, using K3s local-path if compatible with the generated ESI claim.
-4. Do not use two bare directories as RWO/RWX StorageClasses. The user-selected design is K3s local-path for RWO and an in-distro NFS server with NFS CSI dynamic provisioning for RWX. The NFSv4.0-only loopback host mount/write/read/unmount test passed on 2026-12-08. On 2026-12-14, the `rdma=n` startup warning was corrected by unsetting the base RDMA keys and removing RDMA from the task drop-in. NFS started cleanly; the selected all-squash UID/GID 1000 export was applied and the host mount/write/read test passed. Existing wildcard rpcbind port 111 is unchanged. This is risk reduction, not a kernel fix. NFS CSI v4.13.6 is installed and healthy. The test StorageClass/PVC provisioned and two pods passed cross-read validation; ESI claim compatibility and SAS workload permissions remain to be verified. See [NFS RWX plan](nfs-rwx-plan.md), [NFS CSI stage plan](nfs-csi-stage-plan.md), and [NFS preflight/test record](nfs-rwx-preflight.md). [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs)
-5. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
-6. Verify read/write from separate pods, ownership, permissions, reclaim behavior and persistence across pod restart. Avoid deleting PVCs during validation.
+2. **RWO smoke test passed:** PVC `local-path-rwo-test` bound to `local-path` and the test pod completed its mounted write/read. PV and PVC remain present; `local-path` has reclaim policy `Delete`. See `docs/nfs-csi-stage-plan.md` for commands and results.
+3. Do not use two bare directories as RWO/RWX StorageClasses. The user-selected design is K3s local-path for RWO and an in-distro NFS server with NFS CSI dynamic provisioning for RWX. The NFSv4.0-only loopback host mount/write/read/unmount test passed on 2026-12-08. On 2026-12-14, the `rdma=n` startup warning was corrected by unsetting the base RDMA keys and removing RDMA from the task drop-in. NFS started cleanly; the selected all-squash UID/GID 1000 export was applied and the host mount/write/read test passed. Existing wildcard rpcbind port 111 is unchanged. This is risk reduction, not a kernel fix. NFS CSI v4.13.6 is installed and healthy. The test StorageClass/PVC provisioned and two pods passed cross-read validation; ESI claim compatibility and SAS workload permissions remain to be verified. See [NFS RWX plan](nfs-rwx-plan.md), [NFS CSI stage plan](nfs-csi-stage-plan.md), and [NFS preflight/test record](nfs-rwx-preflight.md). [NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs)
+4. The order's broader SAS Viya assets separately contain an ESP Studio PVC (RWX, 5Gi default); do not infer that this is the ESI claim or size.
+5. **RWO/RWX basic tests complete:** RWO PVC binding and a pod mounted write/read passed; RWX PVC binding and two-pod cross-read passed. SAS claim/UID behavior, persistence across pod recreation, reclaim behavior, and workload permissions remain unverified.
 
-**Gate:** all required access modes and permission semantics must pass before ESI.
+**Gate:** basic RWO/RWX tests passed. Review SAS-specific claim and permission behavior against the generated ESI resources before and during deployment; do not treat the generic smoke tests as proof of SAS compatibility.
 
 ## Stage 6 — SAS Mirror Manager preparation
 
-1. Obtain SAS credentials and license files through the user's secure workflow; never put secrets in chat or commit them.
-2. Install/use SAS Mirror Manager and calculate ESI and workload image disk requirements from the actual order and generated image manifest.
-3. Mirror only after explicit approval and verify image digests/import process.
+1. **ESI installer image complete:** the x64 installer was pulled/exported on the SAS-internal PC, transferred to the ignored project folder and loaded into Docker. ESI `configuration initialize` succeeded and generated the nine-image workload manifest. See [`docs/sas-mirror-manager-preparation.md`](sas-mirror-manager-preparation.md) and [`docs/esi-preparation.md`](esi-preparation.md).
+2. The SAS-internal PC's Mirror Manager output identified the exact workload image tags. Acquire/export the nine images on a SAS-connected PC, transfer the archives into the ignored project folder, and verify matching SHA-256 values. WSL still cannot resolve SAS entitlement endpoints. The manifest contains third-party images as well as SAS images.
+3. Refresh available storage and calculate image requirements from the generated workload manifest before downloading.
+4. Import images into K3s containerd under `k8s.io` and verify their exact references before deployment. Importing into Docker alone is insufficient.
 
 **Gate:** image download/import needs explicit approval.
 
@@ -76,7 +76,7 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 3. Review rendered configuration and target namespace/storage selections.
 4. Run ESI only after a separate explicit approval.
 
-Preparation template and gated prerequisites are recorded in [`docs/esi-preparation.md`](esi-preparation.md) and [`config/esp/sas-esp-esi.yaml.example`](../config/esp/sas-esp-esi.yaml.example). RWO/RWX storage validation remains a prerequisite; ESI has not been initialized or run.
+Preparation and gate status are recorded in [`docs/esi-preparation.md`](esi-preparation.md). ESI `configuration initialize` succeeded and generated the nine-image manifest. The basic RWO/RWX smoke tests passed; SAS-specific claim permissions remain unverified. ESI `workflow run` has not been approved or run.
 
 ## Stage 8 — Post-deployment validation
 
@@ -84,5 +84,5 @@ Validate the operator, ESP services, companion applications, PVC binding/mountin
 
 ## Approval checkpoints
 
-- **Now:** Stage 3 plan and execution record are in `docs/stage3-installation-plan.md`, with a K3s config draft at `config/k3s/config.yaml.example`. A and B are complete. K3s, NFS, Windows hosts changes, image downloads, and ESI execution remain unapproved.
+- **Current:** ESI configuration initialization is complete. SAS workload image acquisition and transfer, K3s containerd import, and ESI `workflow run` remain separate approval gates.
 - Later stages require separate approvals for OS/package/service changes, Docker, K3s, storage provisioners, SAS image downloads/imports and ESI deployment, in accordance with `AGENTS.md`.

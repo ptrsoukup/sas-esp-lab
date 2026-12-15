@@ -18,5 +18,11 @@ logs/
 docs/*_multipleAssets_*.zip
 docs/*_certs.zip
 
+# Local SAS Mirror Manager binaries and private order certificate bundles
+config/mirrormgr/
+
+# Private SAS ESP ESI workspace (credentials, kubeconfig, logs, generated files)
+config/esp/private/
+
 # Local state
 .DS_Store

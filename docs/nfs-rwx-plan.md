@@ -213,7 +213,7 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 | Base NFS configuration set `rdma=y`; task override `rdma=n` is parsed as a port name by installed nfs-utils | Confirmed from 2026-12-14 package config and startup log | Unset base RDMA keys, omit the `rdma` key in the task drop-in, and require a clean start plus no RDMA entry/listener. This correction was approved and completed on 2026-12-14; validation is recorded in the NFS CSI stage plan. |
 | Exact WSL kernel CVE backport status is unknown | Unverified | Disable NFSv4.1/4.2 and bind loopback-only for this isolated test; do not present this as a kernel fix or production security posture. |
 | CSI uses host networking and a privileged mount container | Confirmed in pinned upstream manifest | Broadens the cluster component's host access; review pinned manifests and keep the cluster single-user/test-only. |
-| Loopback reachability from host-network CSI pods | Assumption | Validate with a disposable claim before ESI. |
+| Loopback reachability from host-network CSI pods | Confirmed for test manifest | NFS CSI provisioned the RWX test claim and two pods mounted/read shared files. |
 | Existing rpcbind wildcard listener | Confirmed | TCP/UDP 111 remain bound to wildcard IPv4/IPv6. This plan leaves rpcbind unchanged and does not claim all RPC services are loopback-only. |
 | SAS storage ownership/permissions | Unverified | Resolve from ESI-generated configuration; do not guess UID/GID. |
 | Test-only environment is not internet-exposed | User-stated constraint | Keep Windows/WSL networking untouched; this does not remove local or kernel risk. |
@@ -222,7 +222,7 @@ The `nfs-mountd` drop-in follows the RHEL 9 v4-only procedure; verify its effect
 
 ## Approval-ready actions for the next stage
 
-The host NFSv4.0 test completed on 2026-12-08. On 2026-12-14, the `rdma=n` issue was corrected by unsetting the base NFSd RDMA keys and omitting RDMA from the task drop-in. NFS then started without warning. The approved `all_squash,anonuid=1000,anongid=1000` export was applied and the host NFSv4.0 identity-mapping write/read test passed; temporary test artifacts were removed. See [the NFS CSI stage plan](nfs-csi-stage-plan.md) for exact commands, backups, rollback, and pinned CSI review. NFS CSI v4.13.6 is now installed and healthy. Creation of the test StorageClass/PVC/pods remains a separate approval gate. Do not assume the export supports SAS workload UIDs.
+Host NFS, NFS CSI v4.13.6, the two-pod RWX test, and the `local-path` RWO smoke test are complete. Exact commands/results are in [the NFS CSI stage plan](nfs-csi-stage-plan.md). The basic tests confirm storage binding and mount access only; SAS workload UID/permissions, ESI claim compatibility, pod-recreation persistence and reclaim behavior remain unverified. Test PVC/PV resources and data remain in the cluster; cleanup needs separate approval.
 
 ## References
 

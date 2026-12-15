@@ -48,7 +48,7 @@ Windows hosts mapping for the chosen ESP FQDN (planned; requires WSL endpoint va
 | Pod networking and swap need runtime validation | Medium-high | IPv4 forwarding is enabled. Validate CNI traffic after K3s install; keep swap unchanged until actual K3s kubelet config/logs are checked. |
 | SAS ESI RWX claim compatibility is unverified | High | Host NFS, CSI, and a generic two-pod RWX test passed; validate ESI claim compatibility and SAS workload permissions before deploying SAS |
 | 62 GiB free on Windows C: may be tight for image mirroring | High | Confirm image order size and Windows/VHD capacity before downloading images |
-| Target tool inventory is incomplete (`yq`, `kubectl`, `mirrormgr` missing) | Medium-high | Docker Engine is installed and active; source/version for remaining tools still needs confirmation |
+| ESI tool inventory is incomplete (`yq` absent; Mirror Manager v0.41.0 is local under `config/mirrormgr/`, not on PATH) | Medium-high | Docker and K3s kubectl are present; SAS-internal output identified the x64 ESI image, which must be downloaded and transferred |
 | SAS FQDN route and TLS are not validated | High | Contour v1.33.8/Envoy v1.38.9 are installed and healthy; the temporary route passed from WSL and Windows. Validate the SAS FQDN and certificate before ESI |
 | WSL network mode/firewall affects ingress or external storage | Medium-high | Verify reachability before any network changes |
 | Local-path data is tied to one WSL node/VHD | Medium | Define backup/recovery for lab data and avoid treating local-path as shared storage |
