@@ -25,8 +25,8 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 2 — Prepare prerequisites (preparation approved; system mutations not approved)
 
 1. `scripts/stage2-preflight.sh` is a read-only check for systemd, swap, cgroup controllers, sysctls, resources and tool availability. Run it as the configured regular user in the target distro.
-2. The direct Stage 2 target run confirms `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; at that time `yq`, Docker, kubectl, and SAS Mirror Manager (`mirrormgr`) were missing. Docker was installed in Stage 3; `yq`, kubectl, and `mirrormgr` remain outstanding.
-3. ESI v_076 confirms Docker, `yq`, kubectl and SAS Mirror Manager as requirements. Docker's official OL repository and package set have been used; identify authoritative source/version information for `yq` and SAS Mirror Manager. K3s is expected to provide kubectl; validate ESI's invocation path after K3s installation.
+2. The direct Stage 2 target run confirmed `base64`, `curl`, `cut`, `grep`, `jq`, `sha256sum`, and `unzip`; at that time `yq`, Docker, kubectl, and SAS Mirror Manager (`mirrormgr`) were missing. Docker, `yq`, K3s-provided kubectl, and `mirrormgr` have since been prepared. `yq` v4.54.3 is installed project-locally under Git-ignored `config/mirrormgr/bin/` after checksum verification.
+3. ESI v_076 confirms Docker, `yq`, kubectl and SAS Mirror Manager as requirements. Docker is installed from Docker's Oracle Linux repository; Mike Farah `yq` v4.54.3 is installed project-locally after checksum verification; SAS Mirror Manager v0.41.0 is present under the ignored project directory. K3s provides kubectl. These tool prerequisites are prepared.
 4. The Stage 2 snapshot showed `net.ipv4.ip_forward=0` and 2 GiB active-but-idle swap. IPv4 forwarding is now persistently enabled. Do not change swap preemptively: inspect the actual K3s-generated kubelet configuration and startup logs after installation; K3s packages its own kubelet defaults.
 5. After K3s installation, use a supported systemd CPU resource property on `k3s.service` and verify the service's delegated cgroup exposes CPU controls before validating workloads that request CPU limits.
 6. The current OS preparation approval covers repository files and read-only/dry-run work only. Package installation or system configuration requires a fresh approval with exact commands, effects, risks and rollback.
@@ -72,11 +72,12 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 7 — ESI configuration and deployment
 
 1. Keep the initialized private ESI work directory and credentials restricted; use placeholders in repository examples.
-2. Resolve `infrastructure.tlsMode: full-stack`, which appeared after `configuration initialize` but is documented for Azure-only Linkerd behavior in v_076; confirm supported BYOC handling before workflow execution.
-3. Confirm Windows-side name resolution for configured FQDN `espone.test`; it currently does not resolve in the WSL resolver.
-4. Confirm the required `yq` tool is available and determine workload image pull policies through a documented, non-deploying check.
-5. Review the final configuration and target namespace/storage selections. Keep the Contour TLS Secret task staged for post-deployment as specified by SAS.
-6. Run ESI `workflow run` only after a separate explicit approval.
+2. `configuration initialize` populated `infrastructure.tlsMode: full-stack`; v_076 documents its Linkerd behavior under Microsoft Azure Only and omits the field from the BYOC sample. Leave the ESI-generated value unchanged; the guide does not establish that it deploys Linkerd in BYOC. Ask SAS to confirm only if a Linkerd decision is required.
+3. Windows resolution for `espone.test` is now user-confirmed: the user added a hosts entry for `172.18.202.179`, and Windows `ping` resolved it and received replies. This confirms name resolution and ICMP only; validate HTTPS/Contour routing and certificate trust with `curl.exe -v https://espone.test/` after deployment and TLS Secret creation. The WSL resolver may still not resolve the Windows hosts entry.
+4. The v_076-required Mike Farah `yq` CLI is present at `config/mirrormgr/bin/yq` (v4.54.3, Linux amd64); its SHA-256 was verified against the published release digest. No system package was installed.
+5. Image tags are all versioned. Kubernetes defaults an omitted pull policy to `IfNotPresent`, which should use the imported images. Verify actual Pod policies and SAS-specific PVC/permissions after deployment.
+6. Review final configuration and storage selections. Create the Contour TLS Secret with a certificate matching `espone.test` as a post-deployment task per SAS.
+7. Run ESI `workflow run` only after a separate explicit approval.
 
 Preparation and gate status are recorded in [`docs/esi-preparation.md`](esi-preparation.md). ESI `configuration initialize` succeeded and generated the nine-image manifest; the nine images are in K3s containerd. Basic RWO/RWX smoke tests passed, while SAS-specific claim permissions remain unverified. ESI `workflow run` has not been approved or run.
 
