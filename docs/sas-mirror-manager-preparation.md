@@ -1,6 +1,6 @@
 # SAS Mirror Manager preparation — ESP LTS 2026.09
 
-Status: SAS Mirror Manager `v0.41.0` is unpacked at `config/mirrormgr/`. The user-provided output from the SAS-internal PC identified the x64 ESI installer tag `cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standalone-installer:1.28.1-20261209.1796829795668`. That installer image was pulled/exported on the SAS-internal PC, transferred to `config/mirrormgr/sas-esp-esi-1.28.1-linux-amd64.tar`, and loaded into the local Docker image store on 2026-12-15. ESI `configuration initialize` has since succeeded and generated a nine-image workload manifest. The workload images have not yet been pulled, transferred, or imported into K3s containerd. Target order: `0BZQNW`, ESP Standalone, LTS `2026.09`, release `20261204.1796421930386`. Procedure: supplied ESI guide v_076 (`docs/espex.pdf`).
+Status: SAS Mirror Manager `v0.41.0` is unpacked at `config/mirrormgr/`. The x64 ESI installer was pulled/exported on the SAS-internal PC, transferred to `config/mirrormgr/sas-esp-esi-1.28.1-linux-amd64.tar`, and loaded into Docker on 2026-12-15. ESI `configuration initialize` succeeded and generated a nine-image workload manifest. All nine workload image archives were transferred and imported into K3s containerd namespace `k8s.io` on 2026-12-16; exact references and `linux/amd64` platform were verified. Target order: `0BZQNW`, ESP Standalone, LTS `2026.09`, release `20261204.1796421930386`. Procedure: supplied ESI guide v_076 (`docs/espex.pdf`).
 
 ## Minimum required inputs
 
@@ -35,15 +35,15 @@ On the current workspace shell, `docker`, `kubectl`, `unzip`, and `sha256sum` ar
    ```
 
    The ESI archive SHA-256 and Docker image digest are recorded in [`docs/esi-preparation.md`](esi-preparation.md). Docker documents `image save` as a tar archive restorable with `image load`. [Docker image save](https://docs.docker.com/reference/cli/docker/image/save/), [Docker image load](https://docs.docker.com/reference/cli/docker/image/load/)
-5. **Next: workload images.** Use the ESI-generated `config/esp/private/deploy/sas-esp-esi-images.yaml` to pull the nine exact images on the SAS-connected PC, including public third-party images. Transfer archives and checksums to the project. Import them into K3s containerd under the `k8s.io` namespace, not just Docker. The manifest currently has no mirror URIs. Check image pull policies and expected tags before deployment; see the image list in [`docs/esi-preparation.md`](esi-preparation.md).
+5. **Completed 2026-12-16: workload images.** All nine exact image archives from the ESI-generated manifest were transferred; the user confirmed the source and destination SHA-256 checksums match. They were imported into K3s containerd namespace `k8s.io`, and each exact reference was verified for `linux/amd64`. See the detailed command and result in [`docs/esi-preparation.md`](esi-preparation.md). The manifest contains no mirror URIs.
 
 ## Actions intentionally deferred
 
 - Installing `mirrormgr` or `yq` into system paths.
 - Reading or printing certificate contents or the license JWT.
-- Importing the nine workload images into K3s containerd, installing `yq`, and running `workflow run` remain deferred. The ESI installer image pull/export/import and ESI configuration initialization are complete.
+- Installing `yq` and running `workflow run` remain deferred. The ESI installer image pull/export/import, configuration initialization, and workload image import into K3s are complete.
 
-The order cert ZIP remains in Git-ignored `config/mirrormgr/private/` with restricted permissions. The successful tag lookup and ESI image pull/export were performed on the SAS-internal PC. The ESI installer archive is loaded into Docker; the next image task is preparing the nine workload images for K3s containerd. Do not add a hosts-file entry or hard-code an IP for `sestest.unx.sas.com`.
+The order cert ZIP remains in Git-ignored `config/mirrormgr/private/` with restricted permissions. The successful tag lookup and image downloads were performed on the SAS-internal PC. The ESI installer archive is loaded into Docker; the nine workload images are imported into K3s containerd. Next, complete the ESI deployment preflight. Do not add a hosts-file entry or hard-code an IP for `sestest.unx.sas.com`.
 
 ## Execution record — approved tag lookup
 
@@ -79,7 +79,7 @@ cr.sas.com/viya-4-x64_oci_linux_2-docker-prod/sas-event-stream-processing-standa
 
 The command only listed tags; no image was pulled. The raw output file is Git-ignored with `config/mirrormgr/`; do not commit it because it includes the remote shell prompt and may contain sensitive lines. No registry login or image pull has been performed here.
 
-**Next step:** on the SAS-internal PC, use the generated ESI image manifest to pull and export all nine workload images. Transfer the archives and SHA-256 values into the Git-ignored project folder, then import the images into K3s containerd after separate approval. Do not copy credentials into the repository.
+**Historical next step (completed 2026-12-16):** use the generated ESI image manifest to pull/export all nine workload images on a SAS-connected PC, transfer archives/checksums to the Git-ignored project folder, and import them into K3s containerd after approval. Do not copy credentials into the repository.
 
 ## Oracle Linux WSL DNS check — 2026-12-14
 

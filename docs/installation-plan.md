@@ -1,6 +1,6 @@
 # Installation plan
 
-Status: Host, K3s, Contour, NFS/CSI, and basic RWO/RWX storage tests are complete. The x64 ESI installer is loaded into Docker, and ESI `configuration initialize` generated the nine-image workload manifest. Workload image acquisition/transfer/import and ESI `workflow run` remain. Target: SAS ESP LTS 2026.09.
+Status: Host, K3s, Contour, NFS/CSI, basic RWO/RWX storage tests, ESI configuration initialization, and workload image transfer/import are complete. All nine workload image references are present in K3s containerd namespace `k8s.io`. Final ESI deployment preflight and `workflow run` remain. Target: SAS ESP LTS 2026.09.
 
 ## Stage 0 — Resolve release and sizing
 
@@ -63,20 +63,22 @@ The user accepts the cgroup CPU finding as satisfied for proceeding with K3s ins
 ## Stage 6 — SAS Mirror Manager preparation
 
 1. **ESI installer image complete:** the x64 installer was pulled/exported on the SAS-internal PC, transferred to the ignored project folder and loaded into Docker. ESI `configuration initialize` succeeded and generated the nine-image workload manifest. See [`docs/sas-mirror-manager-preparation.md`](sas-mirror-manager-preparation.md) and [`docs/esi-preparation.md`](esi-preparation.md).
-2. The SAS-internal PC's Mirror Manager output identified the exact workload image tags. Acquire/export the nine images on a SAS-connected PC, transfer the archives into the ignored project folder, and verify matching SHA-256 values. WSL still cannot resolve SAS entitlement endpoints. The manifest contains third-party images as well as SAS images.
-3. Refresh available storage and calculate image requirements from the generated workload manifest before downloading.
-4. Import images into K3s containerd under `k8s.io` and verify their exact references before deployment. Importing into Docker alone is insufficient.
+2. The SAS-internal PC's Mirror Manager output identified the exact workload image tags. The nine image archives were acquired/exported on a SAS-connected PC, transferred into the ignored project folder, and source/target SHA-256 checksums were confirmed by the user. WSL still cannot resolve SAS entitlement endpoints. The manifest contains third-party images as well as SAS images.
+3. During import on 2026-12-16, a read-only `df -h /var/lib/rancher` check showed 917 GiB available on the target Linux filesystem; image archives occupy roughly 7 GB.
+4. **Completed 2026-12-16:** all nine images were imported into K3s containerd under `k8s.io`; exact references and `linux/amd64` platform were verified. Importing into Docker alone is insufficient.
 
-**Gate:** image download/import needs explicit approval.
+**Gate:** workload image transfer/import is complete. `workflow run` remains a separate approval gate.
 
 ## Stage 7 — ESI configuration and deployment
 
-1. Build ESI configuration strictly from the matching guide; do not infer missing fields.
-2. Keep ESI work directory and credentials restricted; use placeholders in repository examples.
-3. Review rendered configuration and target namespace/storage selections.
-4. Run ESI only after a separate explicit approval.
+1. Keep the initialized private ESI work directory and credentials restricted; use placeholders in repository examples.
+2. Resolve `infrastructure.tlsMode: full-stack`, which appeared after `configuration initialize` but is documented for Azure-only Linkerd behavior in v_076; confirm supported BYOC handling before workflow execution.
+3. Confirm Windows-side name resolution for configured FQDN `espone.test`; it currently does not resolve in the WSL resolver.
+4. Confirm the required `yq` tool is available and determine workload image pull policies through a documented, non-deploying check.
+5. Review the final configuration and target namespace/storage selections. Keep the Contour TLS Secret task staged for post-deployment as specified by SAS.
+6. Run ESI `workflow run` only after a separate explicit approval.
 
-Preparation and gate status are recorded in [`docs/esi-preparation.md`](esi-preparation.md). ESI `configuration initialize` succeeded and generated the nine-image manifest. The basic RWO/RWX smoke tests passed; SAS-specific claim permissions remain unverified. ESI `workflow run` has not been approved or run.
+Preparation and gate status are recorded in [`docs/esi-preparation.md`](esi-preparation.md). ESI `configuration initialize` succeeded and generated the nine-image manifest; the nine images are in K3s containerd. Basic RWO/RWX smoke tests passed, while SAS-specific claim permissions remain unverified. ESI `workflow run` has not been approved or run.
 
 ## Stage 8 — Post-deployment validation
 
@@ -84,5 +86,5 @@ Validate the operator, ESP services, companion applications, PVC binding/mountin
 
 ## Approval checkpoints
 
-- **Current:** ESI configuration initialization is complete. SAS workload image acquisition and transfer, K3s containerd import, and ESI `workflow run` remain separate approval gates.
+- **Current:** ESI configuration initialization and workload image acquisition/transfer/import are complete. Final ESI preflight and `workflow run` remain separate approval gates.
 - Later stages require separate approvals for OS/package/service changes, Docker, K3s, storage provisioners, SAS image downloads/imports and ESI deployment, in accordance with `AGENTS.md`.

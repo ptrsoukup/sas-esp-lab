@@ -1,6 +1,6 @@
 # SAS ESP ESI preparation
 
-Updated: 2026-12-15. This preparation record covers the user's SAS ESP LTS 2026.09 order `0BZQNW`, using the supplied ESI guide v_076. ESI configuration initialization succeeded; SAS workload images have not yet been downloaded or imported into K3s, and no ESP deployment resources have been applied.
+Updated: 2026-12-16. This preparation record covers the user's SAS ESP LTS 2026.09 order `0BZQNW`, using the supplied ESI guide v_076. ESI configuration initialization succeeded and all nine SAS workload images were imported into K3s containerd; no ESP deployment resources have been applied.
 
 ## Confirmed decisions and remaining inputs
 
@@ -75,7 +75,7 @@ The ESI-specific inputs from that example are:
 - kubeconfig copied into the private ESI working directory;
 - the order license at the container path `/workspace/order/license.jwt`.
 
-The v_076 guide allows cadence `lts` with version `2026.09`; those values are populated in the example. It also specifies `providerName: byoc`, and maps the ESI work directory to `/workspace` in the container. No `tlsMode` is added: the guide's `tlsMode` example applies to Microsoft Azure, not this BYOC configuration.
+The v_076 guide allows cadence `lts` with version `2026.09`; those values are populated in the example. It also specifies `providerName: byoc`, and maps the ESI work directory to `/workspace` in the container. The own-cluster example omits `tlsMode`; the supplied guide documents that setting under “Configure the Linkerd Service Mesh (Microsoft Azure Only).” The post-initialization private config now contains `infrastructure.tlsMode: full-stack`, although its pre-initialization snapshots did not. This BYOC behavior is unresolved; do not assume the field is valid or ignored before `workflow run`.
 
 ## Why ESI credentials remain relevant when images are transferred
 
@@ -95,7 +95,7 @@ SAS says the ESI work directory contains credentials and encryption keys. Follow
 
 ## Generated workload image manifest
 
-The ESI-generated `config/esp/private/deploy/sas-esp-esi-images.yaml` is mode 0600 and lists these nine source images. No workload images have been pulled or imported into K3s yet.
+The ESI-generated `config/esp/private/deploy/sas-esp-esi-images.yaml` is mode 0600 and lists these nine source images. All nine corresponding references were imported into K3s containerd namespace `k8s.io` on 2026-12-16 and verified present for `linux/amd64`.
 
 | Component | Image |
 |---|---|
@@ -109,7 +109,7 @@ The ESI-generated `config/esp/private/deploy/sas-esp-esi-images.yaml` is mode 06
 | OAuth2 Proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | Postgres database | `docker.io/library/postgres:16.16-alpine3.24` |
 
-The manifest has no `mirror` entries. The target uses K3s containerd for Kubernetes images, separate from the Docker Engine that holds ESI. Before deployment, verify the workloads' image pull policies and decide how to make these exact image references available in the K3s `k8s.io` image store; importing into Docker alone is insufficient.
+The manifest has no `mirror` entries. The target uses K3s containerd for Kubernetes images, separate from the Docker Engine that holds ESI. Before deployment, verify the workloads' image pull policies; importing into Docker alone would not have made them available to K3s.
 
 The SAS v_076 helper runs Docker and mounts the work directory at `/workspace`. For this host, Docker commands need `sudo -n`; the container should still run as the invoking user's UID/GID so it can access the private work directory. Do not add the account to the `docker` group as a shortcut; Docker daemon access is effectively root-equivalent. The approved direct invocation used for ESI configuration initialization was:
 
@@ -135,14 +135,79 @@ The user ran this command successfully on 2026-12-15. ESI reported `successfully
 5. **Tool inventory:** verify `docker`, K3s kubectl access, `yq` (Mike Farah implementation), and `mirrormgr`. Mirror Manager v0.41.0 is available; `yq` remains outstanding. The v_076 guide lists these tools as requirements.
 6. **ESI image resolution and transfer:** completed. The selected ESI image was pulled/exported on the SAS-internal PC, transferred into the Git-ignored project folder, and loaded into Docker after approval. Its archive SHA-256 and Docker image digest are recorded above. ESI workload images are separate and must be planned for K3s containerd after ESI generates its image manifest.
 7. **Configuration initialization:** completed successfully on 2026-12-15 after earlier 401/502 API responses. ESI wrote initialized configuration and `deploy/sas-esp-esi-images.yaml` into the protected work directory.
-8. **Workload image availability:** pending. The generated manifest lists nine images. Acquire them on the SAS-connected PC, transfer them to the Linux WSL project, and import the exact image references into K3s containerd. Verify image pull policy and expected references before proceeding.
+8. **Workload image availability:** completed 2026-12-16. All nine archives were transferred with matching source/target checksums (user-confirmed), imported into K3s containerd namespace `k8s.io`, and verified by exact reference and `linux/amd64` platform. See the execution record below. Review workload image pull policies before proceeding.
 9. **Deployment:** `workflow run` creates/modifies Kubernetes resources and may download workload images. It remains a separate approval gate after reviewing the initialized config, image availability, storage inputs, and ingress/TLS sequence.
 
 The exact own-cluster configuration and command procedures are in the user-supplied v_076 guide. The guide's general host assumptions say RHEL 8; the project accepts Oracle Linux 9.5, but the guide does not establish explicit SAS certification of OL 9.5 under WSL2.
 
-## Next proposed action: acquire and stage workload images
+## Next proposed action: final ESI deployment preflight
 
-Read-only cluster and Orders API DNS/TLS preflight passed. After earlier 401 and 502 responses, the user ran `configuration initialize` successfully at 2026-12-15 19:50:59. ESI emitted `successfully initialized application configuration file` and identified `/workspace/sas-esp-esi.yaml` as its config. The private config is initialized. The generated `deploy/sas-esp-esi-images.yaml` is mode 0600, 1120 bytes, and lists nine workload images (six from `cr.sas.com`, two from `quay.io`, one from `docker.io`); it contains no mirror URIs. No workload images have been transferred/imported into K3s yet. The namespace is `esp-lab`; the staged FQDN is `espone.test`. `yq` is still absent. `workflow run` has not been executed.
+Read-only cluster and Orders API DNS/TLS preflight passed. After earlier 401 and 502 responses, the user ran `configuration initialize` successfully at 2026-12-15 19:50:59. ESI emitted `successfully initialized application configuration file` and identified `/workspace/sas-esp-esi.yaml` as its config. The generated `deploy/sas-esp-esi-images.yaml` is mode 0600, 1120 bytes, and lists nine workload images; all are present in K3s containerd `k8s.io`. The final read-only preflight confirmed the node, StorageClasses, and Contour are ready, but found unresolved gates: `infrastructure.tlsMode: full-stack` is present although the guide documents Linkerd/tlsMode for Azure only; `espone.test` does not resolve in the WSL resolver; `yq` remains absent; and image pull policies are not available in the initialized config or image list. Resolve these before separately approving `workflow run`. The `esp-lab` namespace and TLS Secret are absent, expected because deployment has not run; the SAS guide describes creating the Contour TLS Secret as a post-deployment task.
+
+## Workload image import into K3s containerd — 2026-12-16
+
+After explicit user approval, the nine transferred workload archives were imported (the ESI installer archive was not part of this import):
+
+```bash
+for archive in \
+  config/mirrormgr/keycloak-26.8.2-linux-amd64.tar \
+  config/mirrormgr/oauth2-proxy-v7.15.6-linux-amd64.tar \
+  config/mirrormgr/postgres-16.16-linux-amd64.tar \
+  config/mirrormgr/sas-esp-operator-10.756.10-linux-amd64.tar \
+  config/mirrormgr/sas-event-stream-manager-app-7.78.98-linux-amd64.tar \
+  config/mirrormgr/sas-event-stream-processing-metering-app-10.778.42-linux-amd64.tar \
+  config/mirrormgr/sas-event-stream-processing-server-app-10.778.37-linux-amd64.tar \
+  'config/mirrormgr/sas-event-stream-processing-studio-app:7.78.102-linux-amd64.tar' \
+  config/mirrormgr/sas-iot-keycloak-theme-1.3.15-linux-amd64.tar
+do
+  sudo -n /usr/local/bin/k3s ctr -n k8s.io images import "$archive" || exit 1
+done
+sudo -n /usr/local/bin/k3s ctr -n k8s.io images list
+sudo -n /usr/local/bin/k3s ctr -n k8s.io images list | rg 'quay.io/keycloak/keycloak:26.8.2|quay.io/oauth2-proxy/oauth2-proxy:v7.15.6|docker.io/library/postgres:16.16-alpine3.24|sas-esp-operator:10.756.10-20261127.1795795999974|sas-event-stream-manager-app:7.78.98-20261210.1796896132598|sas-event-stream-processing-metering-app:10.778.42-20261210.1796893963636|sas-event-stream-processing-server-app:10.778.37-20261203.1796259043565|sas-event-stream-processing-studio-app:7.78.102-20261210.1796896276352|sas-iot-keycloak-theme:1.3.15-20261201.1796136095097'
+```
+
+The import command completed with exit code 0. A follow-up read-only `sudo -n /usr/local/bin/k3s ctr -n k8s.io images list` filtered to all nine expected references returned each exact tag and reported `linux/amd64`. The Postgres archive used short Docker name `postgres:16.16-alpine3.24`; containerd lists its normalized reference as `docker.io/library/postgres:16.16-alpine3.24`, matching the ESI manifest. The registry/image manifest digests are shown in the containerd output; they are not the SHA-256 checksums of the transferred tar archives. No Kubernetes resources were created and `workflow run` was not run.
+
+## Final ESI pre-deployment check — 2026-12-16
+
+The private ESI YAML parsed successfully with PyYAML. A selective read printed only non-secret fields: `deployment.domainName=espone.test`, namespace `esp-lab`, RWO class `local-path`, RWX class `nfs-rwx-test`, Contour, TLS secret name `sas-esp-tls`, provider `byoc`, order `0BZQNW`, cadence `lts/2026.09`, and `infrastructure.tlsMode=full-stack`. Secret values were redacted and not printed. The `tlsMode` value was absent from all three pre-initialization YAML snapshots; the own-cluster sample in the supplied PDF omits it, and the guide documents the field under its Azure-only Linkerd section. Resolve this configuration discrepancy before `workflow run`.
+
+The matching guide sections were checked with `pdftotext -layout docs/espex.pdf - | rg -n -i -C 6 'Add a TLS Certificate Secret for the Ingress|kubectl create secret tls|ingressTLSSecretName'` and `pdftotext -layout docs/espex.pdf - | rg -n -i -C 3 'tlsMode|domainName|ingressTLSSecretName|TLS secret|certificate secret|Contour'`.
+
+The non-secret configuration fields were queried with:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+import yaml
+c = yaml.safe_load(Path('config/esp/private/sas-esp-esi.yaml').read_text())
+for p in ('deployment.domainName','deployment.namespace','deployment.postgres.storageClassName',
+          'deployment.project.storageClassName','infrastructure.ingressController',
+          'infrastructure.ingressTLSSecretName','infrastructure.providerName',
+          'infrastructure.resourcePrefix','infrastructure.tlsMode','order.orderNumber',
+          'order.cadence.name','order.cadence.version'):
+    v = c
+    try:
+        for part in p.split('.'): v = v[part]
+        print(f'{p}={v}')
+    except (KeyError, TypeError):
+        print(f'{p}=<unset>')
+PY
+```
+
+`getent ahostsv4 espone.test` returned exit code `2` with no address in the WSL resolver. The intended hostname therefore is not currently resolvable inside this distro; no DNS or hosts configuration was changed. Verify the intended Windows-side resolution path before exposing the ESP route.
+
+Approved read-only cluster checks:
+
+```bash
+sudo -n /usr/local/bin/k3s kubectl get nodes -o wide
+sudo -n /usr/local/bin/k3s kubectl get storageclass -o wide
+sudo -n /usr/local/bin/k3s kubectl get namespaces
+sudo -n /usr/local/bin/k3s kubectl -n projectcontour get pods,svc -o wide
+sudo -n /usr/local/bin/k3s kubectl -n esp-lab get pods,svc,pvc
+```
+
+Results: node `espone` is `Ready` on K3s `v1.36.7+k3s1`; `local-path` and `nfs-rwx-test` StorageClasses exist; Contour and Envoy pods are currently Running/Ready and their services are present. The `esp-lab` namespace does not exist yet, and therefore has no ESP pods/services/PVCs or TLS Secret. This is consistent with `workflow run` not having been executed. Contour/Envoy pods show historical restarts but are currently healthy. `yq` remains unavailable in the workspace shell. Image pull policies could not be verified from the initialized config or image list; resolve this before deployment, along with the `tlsMode` discrepancy and DNS path. No ESI workflow or Kubernetes resource change was performed during this check.
 
 ## Commands run during this preparation
 
